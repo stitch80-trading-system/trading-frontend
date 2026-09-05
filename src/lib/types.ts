@@ -40,6 +40,9 @@ export interface Signal {
   slPrice: number | null;
   slPct: number | null;
   slStrategy: string | null;
+  tp1: number | null;
+  tp2: number | null;
+  tp3: number | null;
 }
 
 export interface Gap {

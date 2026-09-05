@@ -226,6 +226,14 @@ export async function fetchCandles(params: CandleQueryParams): Promise<CandlesRe
       slPrice: row.ew_sl_price,
       slPct: row.ew_sl_pct,
       slStrategy: row.ew_sl_strategy,
+      // EMA Wave is trend-following and exits on an opposite signal or the
+      // stop, not a fixed target — it currently writes no TP values, so
+      // these are NULL on every signal bar today. Mapped through anyway so
+      // the hover chip lights up automatically if the engine ever starts
+      // writing them; NULL here is expected, not a bug.
+      tp1: row.ew_tp1_price,
+      tp2: row.ew_tp2_price,
+      tp3: row.ew_tp3_price,
     }));
 
   const hasAdx = rows.some((row) => row.adx !== null);

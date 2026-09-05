@@ -7,6 +7,7 @@ import {
   CandlestickSeries,
   LineSeries,
   ColorType,
+  CrosshairMode,
   LineStyle,
   type IChartApi,
   type LineData,
@@ -15,7 +16,7 @@ import {
   type UTCTimestamp,
   type WhitespaceData,
 } from 'lightweight-charts';
-import type { CandlesResponse, IndicatorPoint, Signal } from '@/lib/types';
+import type { Candle, CandlesResponse, IndicatorPoint, Signal } from '@/lib/types';
 
 interface CandleChartProps {
   data: CandlesResponse;
@@ -53,6 +54,13 @@ function toLinePoint(point: IndicatorPoint): LineData | WhitespaceData {
     : { time: point.time as UTCTimestamp, value: point.value };
 }
 
+// Fixed 2-decimal formatting for the OHLC overlay: these series range from
+// ~$100 (SOLUSDT) to ~$120,000 (BTCUSDT), and toLocaleString's thousands
+// separators keep the large end readable without truncating it.
+function formatPrice(value: number): string {
+  return value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
 /**
  * The chart, pane 0 (candles + EMA ribbon + EMA8/21 + signal/gap markers)
  * and, when available, pane 1 (ADX). Rebuilt from scratch whenever `data`
@@ -69,6 +77,11 @@ export function CandleChart({ data, chartApiRef, userControlledRangeRef }: Candl
   // per-marker text (see signalMarkers below) as the way to read a signal's
   // type and stop-loss without smearing text across the whole plot area.
   const [hoveredSignal, setHoveredSignal] = useState<Signal | null>(null);
+  // OHLCV for the bar currently under the crosshair, driving the top-left
+  // readout below. Falls back to the last loaded candle (set below, and
+  // restored whenever the crosshair leaves the chart) so the row is never
+  // empty even before the pointer has moved.
+  const [hoveredCandle, setHoveredCandle] = useState<Candle | null>(null);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -106,6 +119,11 @@ export function CandleChart({ data, chartApiRef, userControlledRangeRef }: Candl
         horzLines: { color: '#141a24' },
       },
       rightPriceScale: { borderColor: '#1f2937' },
+      // Default is CrosshairMode.Magnet, which snaps the horizontal line to
+      // the nearest series value (here, whichever EMA line is closest) —
+      // reads as the crosshair being pinned and not tracking the pointer.
+      // Normal makes it follow the mouse freely on both axes.
+      crosshair: { mode: CrosshairMode.Normal },
       timeScale: {
         borderColor: '#1f2937',
         timeVisible: true,
@@ -139,20 +157,20 @@ export function CandleChart({ data, chartApiRef, userControlledRangeRef }: Candl
     );
 
     chart
-      .addSeries(LineSeries, { color: RIBBON_HIGH_COLOR, lineWidth: 1, title: 'EMA34 High', priceLineVisible: false }, 0)
+      .addSeries(LineSeries, { color: RIBBON_HIGH_COLOR, lineWidth: 2, title: 'EMA34 High', priceLineVisible: false }, 0)
       .setData(data.indicators.ema34High.map(toLinePoint));
     chart
       .addSeries(LineSeries, { color: RIBBON_CLOSE_COLOR, lineWidth: 2, title: 'EMA34 Close', priceLineVisible: false }, 0)
       .setData(data.indicators.ema34Close.map(toLinePoint));
     chart
-      .addSeries(LineSeries, { color: RIBBON_LOW_COLOR, lineWidth: 1, title: 'EMA34 Low', priceLineVisible: false }, 0)
+      .addSeries(LineSeries, { color: RIBBON_LOW_COLOR, lineWidth: 2, title: 'EMA34 Low', priceLineVisible: false }, 0)
       .setData(data.indicators.ema34Low.map(toLinePoint));
 
     chart
-      .addSeries(LineSeries, { color: EMA8_COLOR, lineWidth: 2, title: 'EMA8', priceLineVisible: false }, 0)
+      .addSeries(LineSeries, { color: EMA8_COLOR, lineWidth: 1, title: 'EMA8', priceLineVisible: false }, 0)
       .setData(data.indicators.ema8.map(toLinePoint));
     chart
-      .addSeries(LineSeries, { color: EMA21_COLOR, lineWidth: 2, title: 'EMA21', priceLineVisible: false }, 0)
+      .addSeries(LineSeries, { color: EMA21_COLOR, lineWidth: 1, title: 'EMA21', priceLineVisible: false }, 0)
       .setData(data.indicators.ema21.map(toLinePoint));
 
     // Signal markers: BUY below the bar (green, up arrow), SELL above (red,
@@ -240,16 +258,27 @@ export function CandleChart({ data, chartApiRef, userControlledRangeRef }: Candl
     container.addEventListener('mousedown', markUserControlled, { passive: true });
     container.addEventListener('touchstart', markUserControlled, { passive: true });
 
-    // Hover detail: look up the signal (if any) for the bar under the
-    // crosshair and surface it in the overlay rendered below, replacing the
-    // per-marker text removed above.
+    // Hover detail: look up the signal (if any) and the OHLCV for the bar
+    // under the crosshair and surface both in the overlay rendered below —
+    // the signal chip replacing the per-marker text removed above, and the
+    // OHLC readout giving a TradingView-style readout of the hovered bar.
     const signalsByTime = new Map<number, Signal>();
     for (const signal of data.signals) {
       signalsByTime.set(signal.time, signal);
     }
+    const candlesByTime = new Map<number, Candle>();
+    for (const candle of data.candles) {
+      candlesByTime.set(candle.time, candle);
+    }
+    // Off-chart (no crosshair bar) falls back to the last loaded candle, so
+    // the OHLC row is never empty — both on mount, before the pointer has
+    // moved, and whenever the pointer leaves the plot area.
+    const lastCandle = data.candles.length > 0 ? data.candles[data.candles.length - 1] : null;
+    setHoveredCandle(lastCandle);
     chart.subscribeCrosshairMove((param) => {
       const time = param.time as UTCTimestamp | undefined;
       setHoveredSignal(time !== undefined ? (signalsByTime.get(time) ?? null) : null);
+      setHoveredCandle(time !== undefined ? (candlesByTime.get(time) ?? lastCandle) : lastCandle);
     });
 
     // Cleanup runs on every dep change (new data) and on unmount. React 18
@@ -266,25 +295,68 @@ export function CandleChart({ data, chartApiRef, userControlledRangeRef }: Candl
         chartApiRef.current = null;
       }
       setHoveredSignal(null);
+      setHoveredCandle(null);
     };
   }, [data, chartApiRef, userControlledRangeRef]);
+
+  // Up/down color for the OHLC readout below, reusing the same two hex
+  // values the EMA34 ribbon already uses for its High/Low bounds rather
+  // than introducing a second pair of green/red constants.
+  const ohlcColor = hoveredCandle && hoveredCandle.close >= hoveredCandle.open ? RIBBON_HIGH_COLOR : RIBBON_LOW_COLOR;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       <div className="relative w-full min-h-[390px] flex-1 overflow-hidden rounded border border-slate-800">
         <div ref={containerRef} className="absolute inset-0" />
-        {hoveredSignal && (
-          <div className="pointer-events-none absolute left-3 top-3 z-10 max-w-xs rounded border border-slate-700 bg-slate-900/95 px-3 py-2 text-xs shadow-lg">
-            <div className="font-semibold text-slate-100">
-              {hoveredSignal.signal} · {hoveredSignal.signalType ?? 'UNKNOWN'}
+        {/* Top-left overlay: OHLC readout (always-on, TradingView-style)
+            stacked above the signal chip (hover-only). A flex column, not
+            two independently-positioned corners, so the two never overlap
+            regardless of either one's content height. */}
+        <div className="pointer-events-none absolute left-3 top-3 z-10 flex flex-col items-start gap-2">
+          {hoveredCandle && (
+            <div className="flex items-center gap-3 rounded border border-slate-700 bg-slate-900/95 px-3 py-1.5 text-xs shadow-lg">
+              <span>
+                <span className="text-slate-500">{'O '}</span>
+                <span style={{ color: ohlcColor }}>{formatPrice(hoveredCandle.open)}</span>
+              </span>
+              <span>
+                <span className="text-slate-500">{'H '}</span>
+                <span style={{ color: ohlcColor }}>{formatPrice(hoveredCandle.high)}</span>
+              </span>
+              <span>
+                <span className="text-slate-500">{'L '}</span>
+                <span style={{ color: ohlcColor }}>{formatPrice(hoveredCandle.low)}</span>
+              </span>
+              <span>
+                <span className="text-slate-500">{'C '}</span>
+                <span style={{ color: ohlcColor }}>{formatPrice(hoveredCandle.close)}</span>
+              </span>
+              <span>
+                <span className="text-slate-500">{'Vol '}</span>
+                <span className="text-slate-300">
+                  {hoveredCandle.volume.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                </span>
+              </span>
             </div>
-            <div className="mt-1 text-slate-400">
-              SL {hoveredSignal.slPrice !== null ? hoveredSignal.slPrice.toLocaleString() : '—'}
-              {hoveredSignal.slPct !== null ? ` (${hoveredSignal.slPct.toFixed(2)}%)` : ''}
-              {hoveredSignal.slStrategy ? ` · ${hoveredSignal.slStrategy}` : ''}
+          )}
+          {hoveredSignal && (
+            <div className="max-w-xs rounded border border-slate-700 bg-slate-900/95 px-3 py-2 text-xs shadow-lg">
+              <div className="font-semibold text-slate-100">
+                {hoveredSignal.signal} · {hoveredSignal.signalType ?? 'UNKNOWN'}
+              </div>
+              <div className="mt-1 text-slate-400">
+                SL {hoveredSignal.slPrice !== null ? hoveredSignal.slPrice.toLocaleString() : '—'}
+                {hoveredSignal.slPct !== null ? ` (${hoveredSignal.slPct.toFixed(2)}%)` : ''}
+                {hoveredSignal.slStrategy ? ` · ${hoveredSignal.slStrategy}` : ''}
+              </div>
+              <div className="mt-1 text-slate-400">
+                TP1 {hoveredSignal.tp1 !== null ? hoveredSignal.tp1.toLocaleString() : '—'}
+                {' · TP2 '}{hoveredSignal.tp2 !== null ? hoveredSignal.tp2.toLocaleString() : '—'}
+                {' · TP3 '}{hoveredSignal.tp3 !== null ? hoveredSignal.tp3.toLocaleString() : '—'}
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
       {!data.hasAdx && (
         <div className="flex h-10 shrink-0 items-center justify-center rounded border border-dashed border-slate-700 bg-slate-900/30 text-sm text-slate-500">
