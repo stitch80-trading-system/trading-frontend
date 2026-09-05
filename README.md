@@ -68,11 +68,22 @@ this database today is well under that) and renders it in one view rather
 than a paginated window, because a truncation cutoff would otherwise be
 indistinguishable from a real data gap.
 
-- **Candles** with the EMA(34) ribbon (high/close/low, one hue) and
-  EMA(8)/EMA(21) overlaid.
+- **Candles** with the EMA(34) ribbon — High green, Close blue, Low red, all
+  three at equal weight — and thinner EMA(8)/EMA(21) overlaid.
+- **OHLC readout**, top-left of the plot: open/high/low/close and volume for
+  the bar under the crosshair, coloured by candle direction, falling back to
+  the last bar when the pointer leaves the chart.
 - **Signal markers**: green up-arrows for BUY, red down-arrows for SELL, no
   inline text (100+ signals would smear into an unreadable mess). Hover a bar
-  to see its signal type and stop-loss in the overlay panel.
+  to see its signal type, stop-loss and take-profit levels in the chip that
+  stacks below the OHLC row.
+- **Crosshair** is set to `CrosshairMode.Normal`. The library default is
+  `Magnet`, which snaps the horizontal line to the nearest series value and
+  reads as a crosshair stuck to whichever line is closest.
+- **Zoom and pan are yours once you touch them.** The view fits the whole
+  loaded range on load and on a new series, and keeps re-fitting on resize
+  only until you wheel, drag, or jump to a gap — after that a resize never
+  throws you back to the full range.
 - **ADX pane**: rendered under the main chart only when the fetched candles
   actually contain ADX values, with 25/20 reference lines. The ADX header
   field next to the symbol/interval controls always agrees with whether the
@@ -165,7 +176,8 @@ symbol then interval.
     "ema34Close": [], "ema34Low": [], "ema8": [], "ema21": [], "adx": []
   },
   "signals": [ { "time": 1704067200, "signal": "BUY", "signalType": "EMA21_CONFLUENCE",
-                 "price": 42.5, "slPrice": 41.2, "slPct": 3.1, "slStrategy": "ATR" } ],
+                 "price": 42.5, "slPrice": 41.2, "slPct": 3.1, "slStrategy": "ATR",
+                 "tp1": null, "tp2": null, "tp3": null } ],
   "quality": {
     "gaps": [ { "afterTime": 1704067200, "beforeTime": 1704096000, "missingBars": 1 } ],
     "flatBars": [ 1704067200 ],
@@ -202,3 +214,16 @@ Notes:
   `src/lib/db.ts` before anything else touches them; times are computed as
   epoch seconds in SQL (`EXTRACT(EPOCH FROM open_time)`), so there is no
   timezone handling anywhere in the JS code.
+
+### A note on `tp1` / `tp2` / `tp3`
+
+These are always `null` for EMA Wave, on every one of the 894 signal bars in
+the current database. That is correct, not a pipeline fault: EMA Wave is
+trend-following and exits on an opposite signal or the stop, never at a fixed
+target, so the engine never writes `ew_tp1_price`/`ew_tp2_price`/`ew_tp3_price`.
+The fields are plumbed through and rendered as `—` so they light up on their
+own if the engine ever starts writing them. **Do not debug their absence.**
+
+The Divergence+Momentum strategy (the unprefixed `signal` / `tp1_price` columns)
+*does* populate all three on every one of its 663 signals. Charting that would
+mean a strategy toggle, which is deliberately not part of this phase.
