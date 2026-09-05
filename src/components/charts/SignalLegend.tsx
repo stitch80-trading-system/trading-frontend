@@ -34,7 +34,7 @@ export function SignalLegend({ signals }: SignalLegendProps) {
   const ordered = [...counts.entries()].sort((a, b) => b[1] - a[1]);
 
   return (
-    <div className="flex flex-wrap items-center gap-2 text-xs">
+    <div className="flex shrink-0 flex-wrap items-center gap-2 text-xs">
       <span className="uppercase tracking-wide text-slate-500">Signals ({signals.length})</span>
       {ordered.map(([type, count]) => (
         <span

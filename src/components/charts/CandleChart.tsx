@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   createChart,
   createSeriesMarkers,
@@ -13,7 +13,7 @@ import {
   type Time,
   type UTCTimestamp,
 } from 'lightweight-charts';
-import type { CandlesResponse, IndicatorPoint } from '@/lib/types';
+import type { CandlesResponse, IndicatorPoint, Signal } from '@/lib/types';
 
 interface CandleChartProps {
   data: CandlesResponse;
@@ -48,10 +48,30 @@ function toLinePoint(point: IndicatorPoint) {
  */
 export function CandleChart({ data, chartApiRef }: CandleChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  // Detail for the bar currently under the crosshair, when it carries a
+  // signal. Drives the small overlay below — hover replaces the removed
+  // per-marker text (see signalMarkers below) as the way to read a signal's
+  // type and stop-loss without smearing text across the whole plot area.
+  const [hoveredSignal, setHoveredSignal] = useState<Signal | null>(null);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
+
+    // lightweight-charts' own "fit on first data" default only holds up to
+    // a few hundred bars: past that it silently falls back to a fixed
+    // ~6px-per-bar default spacing and shows just the most recent bars
+    // (confirmed against this exact dataset — 5,869 bars renders as the
+    // last ~225 regardless of container width, and neither fitContent()
+    // nor a post-construction applyOptions({barSpacing}) call talks it out
+    // of that once data is loaded). The only reliable way to make every
+    // loaded bar fit is to hand the time scale a small-enough barSpacing
+    // up front, in the createChart() call itself, before any data exists.
+    // The 0.85 factor leaves ~15% of headroom so a modest width change
+    // after mount (a viewport a bit narrower than this one, layout still
+    // settling) still shows the full range instead of clipping it.
+    const candleCount = Math.max(data.candles.length, 1);
+    const fitBarSpacing = (container.clientWidth / candleCount) * 0.85;
 
     const chart = createChart(container, {
       layout: {
@@ -64,7 +84,13 @@ export function CandleChart({ data, chartApiRef }: CandleChartProps) {
         horzLines: { color: '#141a24' },
       },
       rightPriceScale: { borderColor: '#1f2937' },
-      timeScale: { borderColor: '#1f2937', timeVisible: true, secondsVisible: false },
+      timeScale: {
+        borderColor: '#1f2937',
+        timeVisible: true,
+        secondsVisible: false,
+        barSpacing: fitBarSpacing,
+        minBarSpacing: fitBarSpacing / 2,
+      },
       autoSize: true,
     });
     chartApiRef.current = chart;
@@ -109,12 +135,15 @@ export function CandleChart({ data, chartApiRef }: CandleChartProps) {
 
     // Signal markers: BUY below the bar (green, up arrow), SELL above (red,
     // down arrow). The engine only ever emits BUY/SELL — no exit signals.
+    // No `text`: with 100+ signals on a typical series, per-marker labels
+    // overlap into an unreadable smear. Shape + color already carry
+    // direction; signalType and the stop-loss fields are surfaced on hover
+    // instead (see the crosshair subscription and signalsByTime below).
     const signalMarkers: SeriesMarker<Time>[] = data.signals.map((signal) => ({
       time: signal.time as UTCTimestamp,
       position: signal.signal === 'BUY' ? 'belowBar' : 'aboveBar',
       color: signal.signal === 'BUY' ? BUY_COLOR : SELL_COLOR,
       shape: signal.signal === 'BUY' ? 'arrowUp' : 'arrowDown',
-      text: signal.signalType ?? signal.signal,
     }));
 
     // Gap markers: a distinct shape and color from either signal marker,
@@ -153,6 +182,37 @@ export function CandleChart({ data, chartApiRef }: CandleChartProps) {
       chart.panes()[1]?.setHeight(120);
     }
 
+    // Fit the whole loaded range on load — this is the whole point of the
+    // tool (Phase 5 spots gaps by eye across the full series, not just the
+    // last page of it). The barSpacing set above does the actual work for
+    // large series; fitContent() is still called so small series (which
+    // fit comfortably at the default spacing) snap to an exact fit rather
+    // than sitting at whatever fitBarSpacing rounded to.
+    const timeScale = chart.timeScale();
+    timeScale.fitContent();
+    // Belt-and-suspenders for the resize path: autoSize's ResizeObserver
+    // can correct the chart's pixel size asynchronously, after this
+    // effect's synchronous setup already ran (e.g. layout still settling
+    // at a given viewport width). Re-running fitContent() on every
+    // reported size change costs nothing and re-snaps small series
+    // exactly; the fitBarSpacing margin above is what keeps large series
+    // fully visible through a moderate resize.
+    timeScale.subscribeSizeChange(() => {
+      timeScale.fitContent();
+    });
+
+    // Hover detail: look up the signal (if any) for the bar under the
+    // crosshair and surface it in the overlay rendered below, replacing the
+    // per-marker text removed above.
+    const signalsByTime = new Map<number, Signal>();
+    for (const signal of data.signals) {
+      signalsByTime.set(signal.time, signal);
+    }
+    chart.subscribeCrosshairMove((param) => {
+      const time = param.time as UTCTimestamp | undefined;
+      setHoveredSignal(time !== undefined ? (signalsByTime.get(time) ?? null) : null);
+    });
+
     // Cleanup runs on every dep change (new data) and on unmount. React 18
     // StrictMode double-invokes this effect once in dev — since everything
     // above is synchronous (no awaited gap between createChart and this
@@ -163,14 +223,29 @@ export function CandleChart({ data, chartApiRef }: CandleChartProps) {
       if (chartApiRef.current === chart) {
         chartApiRef.current = null;
       }
+      setHoveredSignal(null);
     };
   }, [data, chartApiRef]);
 
   return (
-    <div className="flex flex-col gap-2">
-      <div ref={containerRef} className="h-[520px] w-full rounded border border-slate-800" />
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div className="relative w-full min-h-[390px] flex-1 overflow-hidden rounded border border-slate-800">
+        <div ref={containerRef} className="absolute inset-0" />
+        {hoveredSignal && (
+          <div className="pointer-events-none absolute left-3 top-3 z-10 max-w-xs rounded border border-slate-700 bg-slate-900/95 px-3 py-2 text-xs shadow-lg">
+            <div className="font-semibold text-slate-100">
+              {hoveredSignal.signal} · {hoveredSignal.signalType ?? 'UNKNOWN'}
+            </div>
+            <div className="mt-1 text-slate-400">
+              SL {hoveredSignal.slPrice !== null ? hoveredSignal.slPrice.toLocaleString() : '—'}
+              {hoveredSignal.slPct !== null ? ` (${hoveredSignal.slPct.toFixed(2)}%)` : ''}
+              {hoveredSignal.slStrategy ? ` · ${hoveredSignal.slStrategy}` : ''}
+            </div>
+          </div>
+        )}
+      </div>
       {!data.hasAdx && (
-        <div className="flex h-24 items-center justify-center rounded border border-dashed border-slate-700 bg-slate-900/30 text-sm text-slate-500">
+        <div className="flex h-10 shrink-0 items-center justify-center rounded border border-dashed border-slate-700 bg-slate-900/30 text-sm text-slate-500">
           ADX not computed for this instrument
         </div>
       )}

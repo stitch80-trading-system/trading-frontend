@@ -162,7 +162,7 @@ export function ChartsExplorer() {
   const emptyCandles = candles !== null && candles.barCount === 0;
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#0a0e14] text-slate-100">
+    <div className="flex h-screen flex-col overflow-hidden bg-[#0a0e14] text-slate-100">
       <header className="border-b border-slate-800 px-6 py-4">
         <h1 className="text-lg font-semibold tracking-tight">Trading Chart Viewer</h1>
         <p className="text-sm text-slate-400">
@@ -181,7 +181,7 @@ export function ChartsExplorer() {
         currentSeries={currentSeries}
       />
 
-      <main className="flex flex-1 flex-col gap-4 px-6 py-4">
+      <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6 py-3">
         {seriesError && <ErrorBanner message={seriesError} />}
         {!seriesError && seriesLoading && <p className="text-sm text-slate-400">Loading series…</p>}
 

@@ -36,7 +36,7 @@ export function QualityPanel({ quality, chartApiRef }: QualityPanelProps) {
 
   return (
     <div
-      className={`rounded border px-4 py-3 text-sm ${
+      className={`shrink-0 rounded border px-4 py-2 text-sm ${
         clean
           ? 'border-emerald-900 bg-emerald-950/30 text-emerald-300'
           : 'border-amber-800 bg-amber-950/30 text-amber-200'
