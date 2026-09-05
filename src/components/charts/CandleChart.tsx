@@ -20,13 +20,18 @@ import type { CandlesResponse, IndicatorPoint, Signal } from '@/lib/types';
 interface CandleChartProps {
   data: CandlesResponse;
   chartApiRef: React.RefObject<IChartApi | null>;
+  userControlledRangeRef: React.RefObject<boolean>;
 }
 
 const BUY_COLOR = '#26a69a';
 const SELL_COLOR = '#ef5350';
-// EMA(34) ribbon: one hue for all three bounds so it reads as a band, not
-// three unrelated series.
-const RIBBON_COLOR = '#7dd3fc';
+// EMA(34) ribbon: green High / blue Close / red Low, so each bound is
+// identifiable on its own rather than reading as one undifferentiated band.
+// Deliberately lighter than the candle body colors (#26a69a / #ef5350) so the
+// High and Low lines stay legible where they cross the candles.
+const RIBBON_HIGH_COLOR = '#4ade80';
+const RIBBON_CLOSE_COLOR = '#60a5fa';
+const RIBBON_LOW_COLOR = '#f87171';
 // EMA(8) / EMA(21): two colors visually distinct from the ribbon and from
 // each other.
 const EMA8_COLOR = '#f472b6';
@@ -57,7 +62,7 @@ function toLinePoint(point: IndicatorPoint): LineData | WhitespaceData {
  * computed" panel below for when it doesn't) — no stale pane left over from
  * the previous instrument.
  */
-export function CandleChart({ data, chartApiRef }: CandleChartProps) {
+export function CandleChart({ data, chartApiRef, userControlledRangeRef }: CandleChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   // Detail for the bar currently under the crosshair, when it carries a
   // signal. Drives the small overlay below — hover replaces the removed
@@ -134,13 +139,13 @@ export function CandleChart({ data, chartApiRef }: CandleChartProps) {
     );
 
     chart
-      .addSeries(LineSeries, { color: RIBBON_COLOR, lineWidth: 1, title: 'EMA34 High', priceLineVisible: false }, 0)
+      .addSeries(LineSeries, { color: RIBBON_HIGH_COLOR, lineWidth: 1, title: 'EMA34 High', priceLineVisible: false }, 0)
       .setData(data.indicators.ema34High.map(toLinePoint));
     chart
-      .addSeries(LineSeries, { color: RIBBON_COLOR, lineWidth: 2, title: 'EMA34 Close', priceLineVisible: false }, 0)
+      .addSeries(LineSeries, { color: RIBBON_CLOSE_COLOR, lineWidth: 2, title: 'EMA34 Close', priceLineVisible: false }, 0)
       .setData(data.indicators.ema34Close.map(toLinePoint));
     chart
-      .addSeries(LineSeries, { color: RIBBON_COLOR, lineWidth: 1, title: 'EMA34 Low', priceLineVisible: false }, 0)
+      .addSeries(LineSeries, { color: RIBBON_LOW_COLOR, lineWidth: 1, title: 'EMA34 Low', priceLineVisible: false }, 0)
       .setData(data.indicators.ema34Low.map(toLinePoint));
 
     chart
@@ -207,16 +212,33 @@ export function CandleChart({ data, chartApiRef }: CandleChartProps) {
     // than sitting at whatever fitBarSpacing rounded to.
     const timeScale = chart.timeScale();
     timeScale.fitContent();
-    // Belt-and-suspenders for the resize path: autoSize's ResizeObserver
-    // can correct the chart's pixel size asynchronously, after this
-    // effect's synchronous setup already ran (e.g. layout still settling
-    // at a given viewport width). Re-running fitContent() on every
-    // reported size change costs nothing and re-snaps small series
-    // exactly; the fitBarSpacing margin above is what keeps large series
-    // fully visible through a moderate resize.
+    // Re-fit on resize only until the user takes control of the time
+    // scale, then never again for this data load. Size changes fire on
+    // window/pane resize, on a price-axis label width change as the
+    // visible range autoscales (e.g. a price crossing a 6-digit /
+    // 5-digit boundary), and when the ADX pane appears or disappears —
+    // and autoSize's ResizeObserver can also correct the chart's pixel
+    // size asynchronously after this effect's synchronous setup already
+    // ran. An untouched chart should still snap to fit through all of
+    // that. But once the user has zoomed or panned (the gesture
+    // listeners below) or jumped to a gap (QualityPanel.jumpToGap),
+    // userControlledRangeRef flips to true and this stops overriding
+    // their view — see ChartsExplorer, which owns the ref and resets it
+    // to false only when a new candles payload replaces this one.
     timeScale.subscribeSizeChange(() => {
-      timeScale.fitContent();
+      if (!userControlledRangeRef.current) {
+        timeScale.fitContent();
+      }
     });
+    // Gestures that count as the user taking control of the time scale —
+    // after any of these, the size-change handler above stops re-fitting
+    // for the rest of this data load.
+    const markUserControlled = () => {
+      userControlledRangeRef.current = true;
+    };
+    container.addEventListener('wheel', markUserControlled, { passive: true });
+    container.addEventListener('mousedown', markUserControlled, { passive: true });
+    container.addEventListener('touchstart', markUserControlled, { passive: true });
 
     // Hover detail: look up the signal (if any) for the bar under the
     // crosshair and surface it in the overlay rendered below, replacing the
@@ -236,13 +258,16 @@ export function CandleChart({ data, chartApiRef }: CandleChartProps) {
     // return), that just creates-and-immediately-tears-down one throwaway
     // chart before the real one, which is harmless.
     return () => {
+      container.removeEventListener('wheel', markUserControlled);
+      container.removeEventListener('mousedown', markUserControlled);
+      container.removeEventListener('touchstart', markUserControlled);
       chart.remove();
       if (chartApiRef.current === chart) {
         chartApiRef.current = null;
       }
       setHoveredSignal(null);
     };
-  }, [data, chartApiRef]);
+  }, [data, chartApiRef, userControlledRangeRef]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">

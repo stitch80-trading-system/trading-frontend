@@ -11,6 +11,7 @@ interface QualityPanelProps {
   totalBars: number;
   truncated: boolean;
   chartApiRef: React.RefObject<IChartApi | null>;
+  userControlledRangeRef: React.RefObject<boolean>;
 }
 
 /**
@@ -27,7 +28,15 @@ interface QualityPanelProps {
  * that was only partially inspected. Each of these gets the same warning
  * treatment as a gap: a bold line in the same list, not a quiet footnote.
  */
-export function QualityPanel({ quality, interval, barCount, totalBars, truncated, chartApiRef }: QualityPanelProps) {
+export function QualityPanel({
+  quality,
+  interval,
+  barCount,
+  totalBars,
+  truncated,
+  chartApiRef,
+  userControlledRangeRef,
+}: QualityPanelProps) {
   const gapCount = quality.gaps.length;
   const missingBars = quality.gaps.reduce((sum, gap) => sum + gap.missingBars, 0);
   const flatCount = quality.flatBars.length;
@@ -42,6 +51,10 @@ export function QualityPanel({ quality, interval, barCount, totalBars, truncated
   function jumpToGap(afterTime: number, beforeTime: number) {
     const chart = chartApiRef.current;
     if (!chart) return;
+    // Jumping to a gap counts as the user taking control of the time
+    // scale — a later resize must not throw them back to the full range
+    // (see userControlledRangeRef, owned by ChartsExplorer).
+    userControlledRangeRef.current = true;
     // Pad the visible range on both sides so the gap doesn't land flush
     // against the chart edge.
     const pad = Math.max(beforeTime - afterTime, 1);

@@ -69,6 +69,12 @@ export function ChartsExplorer() {
   const [candlesResult, setCandlesResult] = useState<CandlesResult | null>(null);
 
   const chartApiRef = useRef<IChartApi | null>(null);
+  // Whether the user has taken control of the time scale (zoomed,
+  // panned, or jumped to a gap) for the *current* candles payload —
+  // read and written by CandleChart and QualityPanel, reset here
+  // whenever a new payload replaces the current one so the fresh
+  // series fits again.
+  const userControlledRangeRef = useRef<boolean>(false);
 
   // Fetch the (symbol, interval) catalog whenever the source changes, then
   // re-resolve the current selection against it.
@@ -117,7 +123,10 @@ export function ChartsExplorer() {
         return res.json() as Promise<CandlesResponse>;
       })
       .then((data) => {
-        if (!cancelled) setCandlesResult({ key, status: 'ready', data });
+        if (!cancelled) {
+          userControlledRangeRef.current = false;
+          setCandlesResult({ key, status: 'ready', data });
+        }
       })
       .catch((err: unknown) => {
         if (!cancelled) setCandlesResult({ key, status: 'error', message: errorMessage(err) });
@@ -218,9 +227,14 @@ export function ChartsExplorer() {
                   totalBars={candles.totalBars}
                   truncated={candles.truncated}
                   chartApiRef={chartApiRef}
+                  userControlledRangeRef={userControlledRangeRef}
                 />
                 <SignalLegend signals={candles.signals} />
-                <CandleChart data={candles} chartApiRef={chartApiRef} />
+                <CandleChart
+                  data={candles}
+                  chartApiRef={chartApiRef}
+                  userControlledRangeRef={userControlledRangeRef}
+                />
               </>
             )}
           </>
