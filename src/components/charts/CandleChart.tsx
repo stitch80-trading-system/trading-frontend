@@ -9,9 +9,11 @@ import {
   ColorType,
   LineStyle,
   type IChartApi,
+  type LineData,
   type SeriesMarker,
   type Time,
   type UTCTimestamp,
+  type WhitespaceData,
 } from 'lightweight-charts';
 import type { CandlesResponse, IndicatorPoint, Signal } from '@/lib/types';
 
@@ -32,9 +34,18 @@ const EMA21_COLOR = '#facc15';
 const ADX_COLOR = '#c084fc';
 // Gap markers must read as clearly different from BUY/SELL signal markers.
 const GAP_MARKER_COLOR = '#f97316';
+// Floor for the computed "fit whole series" bar spacing below — guards only
+// against a zero-width container mid-layout, see the comment at its use.
+const MIN_FIT_BAR_SPACING = 0.01;
 
-function toLinePoint(point: IndicatorPoint) {
-  return { time: point.time as UTCTimestamp, value: point.value };
+// A mid-series hole (see toIndicatorPoints in src/lib/queries.ts) arrives as
+// a point with no `value`. Passed straight through as a WhitespaceData
+// point rather than defaulted to a number, so v5's LineSeries renders a
+// visible break instead of interpolating a straight line across the hole.
+function toLinePoint(point: IndicatorPoint): LineData | WhitespaceData {
+  return point.value === undefined
+    ? { time: point.time as UTCTimestamp }
+    : { time: point.time as UTCTimestamp, value: point.value };
 }
 
 /**
@@ -70,8 +81,14 @@ export function CandleChart({ data, chartApiRef }: CandleChartProps) {
     // The 0.85 factor leaves ~15% of headroom so a modest width change
     // after mount (a viewport a bit narrower than this one, layout still
     // settling) still shows the full range instead of clipping it.
+    // A zero-width container (layout not yet settled at mount) would
+    // otherwise compute a barSpacing of exactly 0 here — clamp to a small
+    // positive floor so the chart never receives that degenerate value.
+    // MIN_FIT_BAR_SPACING is far below anything this formula would produce
+    // for an actually-laid-out container, even at the API's 20,000-bar
+    // limit, so it never constrains a genuine large-series fit.
     const candleCount = Math.max(data.candles.length, 1);
-    const fitBarSpacing = (container.clientWidth / candleCount) * 0.85;
+    const fitBarSpacing = Math.max((container.clientWidth / candleCount) * 0.85, MIN_FIT_BAR_SPACING);
 
     const chart = createChart(container, {
       layout: {

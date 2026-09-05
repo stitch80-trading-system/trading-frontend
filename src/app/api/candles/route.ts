@@ -5,23 +5,34 @@ import { isValidSource, type Source } from '@/lib/sources';
 const DEFAULT_LIMIT = 6000;
 const MAX_LIMIT = 20000;
 
-/** Parses an optional epoch-seconds query param. Missing or malformed -> null (unbounded). */
-function parseEpochSeconds(value: string | null): number | null {
+/**
+ * Parses an optional epoch-seconds query param. Missing/empty -> null
+ * (unbounded, the default) — but a value that IS present and doesn't parse
+ * (e.g. `from=2024-01-01`) returns undefined so the caller can reject it
+ * with a 400 rather than silently treating a typo'd filter as "no filter".
+ */
+function parseEpochSeconds(value: string | null): number | null | undefined {
   if (value === null || value === '') {
     return null;
   }
   const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : null;
+  return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-/** Parses the optional limit param, defaulting to 6000 and hard-capping at 20000. */
-function parseLimit(value: string | null): number {
+/**
+ * Parses the optional limit param, defaulting to 6000. A present-but-invalid
+ * value (unparseable, negative, or zero) returns undefined so the caller can
+ * reject it with a 400. An in-range value is hard-capped at 20000 silently —
+ * that clamp is safe to do quietly because the response's `truncated` field
+ * now reports its effect (see src/lib/queries.ts).
+ */
+function parseLimit(value: string | null): number | undefined {
   if (value === null || value === '') {
     return DEFAULT_LIMIT;
   }
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed <= 0) {
-    return DEFAULT_LIMIT;
+    return undefined;
   }
   return Math.min(Math.trunc(parsed), MAX_LIMIT);
 }
@@ -44,9 +55,23 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const from = parseEpochSeconds(searchParams.get('from'));
-  const to = parseEpochSeconds(searchParams.get('to'));
-  const limit = parseLimit(searchParams.get('limit'));
+  const fromRaw = searchParams.get('from');
+  const from = parseEpochSeconds(fromRaw);
+  if (from === undefined) {
+    return NextResponse.json({ error: `Invalid from: ${fromRaw}` }, { status: 400 });
+  }
+
+  const toRaw = searchParams.get('to');
+  const to = parseEpochSeconds(toRaw);
+  if (to === undefined) {
+    return NextResponse.json({ error: `Invalid to: ${toRaw}` }, { status: 400 });
+  }
+
+  const limitRaw = searchParams.get('limit');
+  const limit = parseLimit(limitRaw);
+  if (limit === undefined) {
+    return NextResponse.json({ error: `Invalid limit: ${limitRaw}` }, { status: 400 });
+  }
 
   const result = await fetchCandles({ source, symbol, interval, from, to, limit });
   return NextResponse.json(result);

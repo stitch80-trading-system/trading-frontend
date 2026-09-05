@@ -15,7 +15,10 @@ export interface Candle {
 
 export interface IndicatorPoint {
   time: number; // epoch seconds
-  value: number;
+  // Omitted for a mid-series hole: a whitespace point with no value, so the
+  // chart renders a visible break instead of connecting a straight line
+  // across it. See toIndicatorPoints in src/lib/queries.ts.
+  value?: number;
 }
 
 export interface Indicators {
@@ -48,6 +51,14 @@ export interface Gap {
 export interface Quality {
   gaps: Gap[];
   flatBars: number[]; // epoch seconds of bars where high === low
+  // 'unsupported-interval' when the interval string couldn't be parsed into
+  // a step size, so detectGaps never ran — gaps must not be reported as
+  // empty/clean in that case, they're simply unchecked.
+  gapCheck: 'ok' | 'unsupported-interval';
+  // One entry per indicator with at least one mid-series null (a hole, as
+  // opposed to leading/trailing warm-up nulls, which are dropped and never
+  // counted here). Empty array when every indicator is hole-free.
+  indicatorHoles: { name: string; count: number }[];
 }
 
 export interface SeriesSummary {
@@ -69,7 +80,9 @@ export interface CandlesResponse {
   source: string;
   stepSeconds: number | null; // null when the interval string couldn't be parsed
   hasAdx: boolean;
-  barCount: number;
+  barCount: number; // rows actually returned (after `limit`)
+  totalBars: number; // rows matching symbol/interval/from/to before `limit` was applied
+  truncated: boolean; // true when totalBars > barCount — the response covers only part of the series
   candles: Candle[];
   indicators: Indicators;
   signals: Signal[];

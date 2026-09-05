@@ -1,16 +1,19 @@
 # trading-frontend
 
-Chart viewer for the TradingSystem backtest/live signal data. This phase is
-backend only: a Next.js App Router API that reads candles, indicators and
-EMA Wave signals out of TimescaleDB. No chart UI yet.
+Chart viewer for the TradingSystem backtest/live signal data: a Next.js App
+Router API that reads candles, indicators and EMA Wave signals out of
+TimescaleDB, plus a `/charts` UI for spot-checking a series by eye. This is
+the Phase 5 operator's tool for inspecting a newly-backfilled instrument
+before trusting it — see "Data quality" below for what it checks and why
+"clean" is deliberately strict.
 
 ## Stack
 
 - Next.js 16.3.4 (App Router, TypeScript, `src/` dir, Tailwind, ESLint)
 - `pg` for Postgres access, no ORM
 - `vitest` for unit tests of pure functions
-- `lightweight-charts` is installed as a dependency for the next phase (chart
-  UI) but is not used by anything in this phase
+- `lightweight-charts` (v5) renders the `/charts` page: candlesticks, the
+  EMA ribbon, EMA(8)/EMA(21), signal and gap markers, and the ADX pane
 
 ## Running locally
 
@@ -52,8 +55,63 @@ It reads `DATABASE_URL` from the same `TIMESCALEDB_USER` / `TIMESCALEDB_PASSWORD
 npx vitest run
 ```
 
-Covers `src/lib/gaps.ts` (`detectGaps`, `findFlatBars`) and
-`src/lib/intervals.ts` (`intervalToSeconds`).
+Covers `src/lib/gaps.ts` (`detectGaps`, `findFlatBars`), `src/lib/intervals.ts`
+(`intervalToSeconds`), `src/lib/sources.ts` (`isValidSource` — in particular
+that it keeps rejecting prototype-chain property names like `__proto__`) and
+`src/components/charts/utils.ts` (`resolveSelection`, `resolveIntervalForSymbol`).
+
+## Chart viewer (`/charts`)
+
+Pick a **source** (Backtest / Live), **symbol** and **interval**; the page
+fetches the whole series (up to the API's 20,000-bar cap — every series in
+this database today is well under that) and renders it in one view rather
+than a paginated window, because a truncation cutoff would otherwise be
+indistinguishable from a real data gap.
+
+- **Candles** with the EMA(34) ribbon (high/close/low, one hue) and
+  EMA(8)/EMA(21) overlaid.
+- **Signal markers**: green up-arrows for BUY, red down-arrows for SELL, no
+  inline text (100+ signals would smear into an unreadable mess). Hover a bar
+  to see its signal type and stop-loss in the overlay panel.
+- **ADX pane**: rendered under the main chart only when the fetched candles
+  actually contain ADX values, with 25/20 reference lines. The ADX header
+  field next to the symbol/interval controls always agrees with whether the
+  pane is showing — both are driven from the same fetched response, not from
+  a separate whole-series stat, so a truncated window can't say "computed" in
+  the header while showing no pane.
+- **Signal legend**: signal-type counts for the bars currently loaded,
+  ordered by frequency, with tooltips for the two most commonly misread types.
+- **Empty state**: when the selected series has zero rows, the message is
+  source-aware. For `live` this is expected (no realtime producer running
+  yet). For `backtest` it reads as a problem — Phase 5 backfills 94
+  instruments and a silently-empty backfill should never be explained away.
+
+### Data quality
+
+The banner above the chart is the point of the whole tool: with thousands of
+bars in a series, a hole is otherwise impossible to spot by eye. "Clean"
+(green) requires **all** of the following; any one of them makes it
+"issues found" (amber), with a warning line for each that's true:
+
+- **No gaps** — every bar is exactly one interval after the previous one. No
+  weekday/calendar special-casing: this venue data is 24/7 (crypto and HIP-3
+  perps both trade weekends), so every gap reported is genuine. Click a gap
+  in the list to jump the chart to it.
+- **No flat bars** — no bar has `high === low`.
+- **Gap detection actually ran** — an interval string the backend can't parse
+  (e.g. `1wk`, `1mo`) disables gap detection entirely; the banner says so
+  explicitly ("Gap detection unavailable: unrecognised interval ...") instead
+  of silently reporting zero gaps as if it were clean.
+- **Not truncated** — if the series has more bars than the API returned
+  (`totalBars > barCount`), the banner says "Showing newest N of M bars — gap
+  analysis covers only this window" instead of quietly analyzing a partial
+  window and calling it clean.
+- **No indicator holes** — a null indicator value in the *middle* of a
+  series (as opposed to the leading warm-up period or a trailing stretch) is
+  rendered as a visible break in the line rather than connected straight
+  across, and counted in the banner as an "indicator holes" warning. A
+  partial engine re-run that left `ema_21` null for a stretch should not read
+  as a calm, unbroken trend.
 
 ## API
 
@@ -80,11 +138,18 @@ symbol then interval.
 
 - `symbol` and `interval` are required (400 with `{ "error": "..." }` if missing).
 - `from` / `to` are optional, inclusive, epoch seconds. Omitted = unbounded.
+  **Present but unparseable** (e.g. `from=2024-01-01`) is a 400 naming the
+  offending param — it's treated as an operator error, not silently as
+  "unbounded", since that would misrepresent which region of the series a
+  gap marker belongs to.
 - `limit` defaults to 6000, hard-capped at 20000. Applied to the most recent
   N bars in range (i.e. you get the latest data, not the oldest, when the
-  range has more bars than the limit).
+  range has more bars than the limit). Missing = default; present but
+  unparseable, negative or zero is a 400; a valid but too-large value is
+  clamped to 20000 silently — safe to do quietly because `truncated` (below)
+  reports the effect.
 - An unknown symbol/interval is not an error — you get the normal shape back
-  with empty arrays.
+  with empty arrays and `barCount`/`totalBars` both `0`.
 
 ```json
 {
@@ -92,28 +157,47 @@ symbol then interval.
   "stepSeconds": 14400,
   "hasAdx": false,
   "barCount": 5869,
+  "totalBars": 5869,
+  "truncated": false,
   "candles":   [ { "time": 1704067200, "open": 42.1, "high": 42.9, "low": 41.8, "close": 42.5, "volume": 1234.5 } ],
   "indicators": {
-    "ema34High": [ { "time": 1704067200, "value": 42.3 } ],
+    "ema34High": [ { "time": 1704067200, "value": 42.3 }, { "time": 1704081600 } ],
     "ema34Close": [], "ema34Low": [], "ema8": [], "ema21": [], "adx": []
   },
   "signals": [ { "time": 1704067200, "signal": "BUY", "signalType": "EMA21_CONFLUENCE",
                  "price": 42.5, "slPrice": 41.2, "slPct": 3.1, "slStrategy": "ATR" } ],
-  "quality": { "gaps": [ { "afterTime": 1704067200, "beforeTime": 1704096000, "missingBars": 1 } ],
-               "flatBars": [ 1704067200 ] }
+  "quality": {
+    "gaps": [ { "afterTime": 1704067200, "beforeTime": 1704096000, "missingBars": 1 } ],
+    "flatBars": [ 1704067200 ],
+    "gapCheck": "ok",
+    "indicatorHoles": [ { "name": "ema34High", "count": 3 } ]
+  }
 }
 ```
 
 Notes:
 
-- Indicator arrays omit null (warm-up) points entirely rather than emitting
-  `{ time, value: null }`.
+- `barCount` is rows actually returned (after `limit`); `totalBars` is rows
+  matching `symbol`/`interval`/`from`/`to` *before* `limit` was applied
+  (a `count(*) OVER ()` window function, evaluated before `LIMIT`);
+  `truncated` is `totalBars > barCount`. All three are `0`/`false` together
+  when nothing matches.
+- Indicator arrays omit leading (warm-up) and trailing null points entirely.
+  A null *between* two non-null values is a mid-series hole and is instead
+  emitted as `{ time }` with no `value` (a "whitespace" point) — see
+  `ema34High`'s second point in the example above — so the chart renders a
+  visible break instead of interpolating across it. `quality.indicatorHoles`
+  lists, per indicator, how many such holes it has (indicators with none are
+  omitted from the array).
 - `signals` includes only rows where `ew_signal is not null`; `price` is that
   bar's close. `ew_signal` is always `BUY` or `SELL` (never an exit signal).
 - `quality.gaps` comes from `detectGaps` (`src/lib/gaps.ts`): any bar spacing
   that isn't exactly one interval apart is a gap, with no weekend/calendar
   special-casing (this venue data is 24/7). `quality.flatBars` lists times
-  where `high === low`.
+  where `high === low`. `quality.gapCheck` is `"unsupported-interval"`
+  instead of `"ok"` when `interval` couldn't be parsed into a step size
+  (`stepSeconds` is `null`) — in that case `gaps` is always `[]`, meaning
+  "unchecked", not "no gaps found".
 - `numeric` and `int8` Postgres columns are parsed to JS numbers in
   `src/lib/db.ts` before anything else touches them; times are computed as
   epoch seconds in SQL (`EXTRACT(EPOCH FROM open_time)`), so there is no

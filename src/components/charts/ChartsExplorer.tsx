@@ -179,13 +179,21 @@ export function ChartsExplorer() {
         onSymbolChange={handleSymbolChange}
         onIntervalChange={handleIntervalChange}
         currentSeries={currentSeries}
+        hasAdx={candles ? candles.hasAdx : null}
       />
 
       <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6 py-3">
         {seriesError && <ErrorBanner message={seriesError} />}
         {!seriesError && seriesLoading && <p className="text-sm text-slate-400">Loading series…</p>}
 
-        {noSeries && <EmptyState tableName={SOURCES[source]} />}
+        {noSeries && (
+          <EmptyState
+            source={source}
+            tableName={SOURCES[source]}
+            symbol={selection.symbol}
+            interval={selection.interval}
+          />
+        )}
 
         {!noSeries && !seriesLoading && !seriesError && (
           <>
@@ -193,12 +201,24 @@ export function ChartsExplorer() {
             {!candlesError && candlesLoading && <p className="text-sm text-slate-400">Loading candles…</p>}
 
             {!candlesLoading && !candlesError && candles && emptyCandles && (
-              <EmptyState tableName={SOURCES[source]} />
+              <EmptyState
+                source={source}
+                tableName={SOURCES[source]}
+                symbol={selection.symbol}
+                interval={selection.interval}
+              />
             )}
 
             {!candlesLoading && !candlesError && candles && !emptyCandles && (
               <>
-                <QualityPanel quality={candles.quality} chartApiRef={chartApiRef} />
+                <QualityPanel
+                  quality={candles.quality}
+                  interval={candles.interval}
+                  barCount={candles.barCount}
+                  totalBars={candles.totalBars}
+                  truncated={candles.truncated}
+                  chartApiRef={chartApiRef}
+                />
                 <SignalLegend signals={candles.signals} />
                 <CandleChart data={candles} chartApiRef={chartApiRef} />
               </>

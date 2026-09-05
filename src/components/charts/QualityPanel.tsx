@@ -6,6 +6,10 @@ import { formatUtc } from './utils';
 
 interface QualityPanelProps {
   quality: Quality;
+  interval: string;
+  barCount: number;
+  totalBars: number;
+  truncated: boolean;
   chartApiRef: React.RefObject<IChartApi | null>;
 }
 
@@ -15,12 +19,25 @@ interface QualityPanelProps {
  * to spot by eye. No weekday/calendar special-casing — these are 24/7 venue
  * feeds (crypto and HIP-3 perps both trade weekends), so every gap listed
  * here is a genuine one, same as `detectGaps` already decided.
+ *
+ * "Clean" is deliberately strict. Truncation, an unrecognised interval (gap
+ * detection never ran) and mid-series indicator holes are all just as much
+ * a reason to distrust this view as an actual gap — an operator spot-checking
+ * a backfilled instrument must never see a green "clean" banner over a series
+ * that was only partially inspected. Each of these gets the same warning
+ * treatment as a gap: a bold line in the same list, not a quiet footnote.
  */
-export function QualityPanel({ quality, chartApiRef }: QualityPanelProps) {
+export function QualityPanel({ quality, interval, barCount, totalBars, truncated, chartApiRef }: QualityPanelProps) {
   const gapCount = quality.gaps.length;
   const missingBars = quality.gaps.reduce((sum, gap) => sum + gap.missingBars, 0);
   const flatCount = quality.flatBars.length;
-  const clean = gapCount === 0 && flatCount === 0;
+  const gapCheckUnavailable = quality.gapCheck === 'unsupported-interval';
+  const indicatorHoles = quality.indicatorHoles;
+
+  const clean =
+    gapCount === 0 && flatCount === 0 && !gapCheckUnavailable && !truncated && indicatorHoles.length === 0;
+
+  const hasWarningLines = truncated || gapCheckUnavailable || indicatorHoles.length > 0 || gapCount > 0;
 
   function jumpToGap(afterTime: number, beforeTime: number) {
     const chart = chartApiRef.current;
@@ -55,8 +72,24 @@ export function QualityPanel({ quality, chartApiRef }: QualityPanelProps) {
         </span>
       </div>
 
-      {gapCount > 0 && (
+      {hasWarningLines && (
         <ul className="mt-2 flex flex-col gap-1 border-t border-white/10 pt-2">
+          {truncated && (
+            <li className="font-semibold text-amber-200">
+              Showing newest {barCount.toLocaleString()} of {totalBars.toLocaleString()} bars — gap analysis
+              covers only this window
+            </li>
+          )}
+          {gapCheckUnavailable && (
+            <li className="font-semibold text-amber-200">
+              Gap detection unavailable: unrecognised interval &quot;{interval}&quot;
+            </li>
+          )}
+          {indicatorHoles.length > 0 && (
+            <li className="font-semibold text-amber-200">
+              Indicator holes: {indicatorHoles.map((hole) => `${hole.name} (${hole.count})`).join(', ')}
+            </li>
+          )}
           {quality.gaps.map((gap) => (
             <li key={`${gap.afterTime}-${gap.beforeTime}`}>
               <button

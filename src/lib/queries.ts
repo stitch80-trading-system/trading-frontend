@@ -7,6 +7,7 @@ import type {
   CandlesResponse,
   Indicators,
   IndicatorPoint,
+  Quality,
   Signal,
   SeriesSummary,
 } from './types';
@@ -76,6 +77,13 @@ interface CandleRow {
   ew_tp1_price: number | null;
   ew_tp2_price: number | null;
   ew_tp3_price: number | null;
+  /**
+   * Total rows matching symbol/interval/from/to, *before* `LIMIT` trimmed
+   * the result — same value on every row (a `count(*) OVER ()` window
+   * function, which the SQL standard evaluates before LIMIT/ORDER BY). See
+   * the truncation comment on the query below.
+   */
+  total_bars: number;
 }
 
 export interface CandleQueryParams {
@@ -90,19 +98,46 @@ export interface CandleQueryParams {
   limit: number;
 }
 
-/** Builds one indicator's point series, dropping null (warm-up) values entirely. */
+/**
+ * Builds one indicator's point series. Leading nulls (warm-up, before the
+ * indicator has enough history to compute) and trailing nulls are dropped
+ * entirely — expected shape, not a data-quality problem. A null *between*
+ * two non-null values is different: it's a mid-series hole (e.g. a partial
+ * engine re-run that left a stretch unfilled), and dropping it would make
+ * Lightweight Charts connect a straight line across the gap — indistinguishable
+ * from a calm, unbroken trend. Those are emitted as whitespace points
+ * (`{ time }`, no `value`) instead, which the chart renders as a visible
+ * break in the line.
+ */
 function toIndicatorPoints(
   rows: CandleRow[],
   select: (row: CandleRow) => number | null
 ): IndicatorPoint[] {
-  const points: IndicatorPoint[] = [];
-  for (const row of rows) {
-    const value = select(row);
-    if (value !== null) {
-      points.push({ time: row.time, value });
+  let firstIdx = -1;
+  let lastIdx = -1;
+  for (let i = 0; i < rows.length; i++) {
+    if (select(rows[i]) !== null) {
+      if (firstIdx === -1) {
+        firstIdx = i;
+      }
+      lastIdx = i;
     }
   }
+  if (firstIdx === -1) {
+    return [];
+  }
+
+  const points: IndicatorPoint[] = [];
+  for (let i = firstIdx; i <= lastIdx; i++) {
+    const value = select(rows[i]);
+    points.push(value === null ? { time: rows[i].time } : { time: rows[i].time, value });
+  }
   return points;
+}
+
+/** Number of mid-series whitespace points (holes) in one indicator's series. */
+function countHoles(points: IndicatorPoint[]): number {
+  return points.filter((point) => point.value === undefined).length;
 }
 
 /**
@@ -124,14 +159,21 @@ export async function fetchCandles(params: CandleQueryParams): Promise<CandlesRe
       time, open, high, low, close, base_volume,
       ema_34_high, ema_34_close, ema_34_low, ema_8, ema_21, adx,
       ew_signal, ew_signal_type, ew_sl_strategy, ew_sl_pct, ew_sl_price,
-      ew_tp1_price, ew_tp2_price, ew_tp3_price
+      ew_tp1_price, ew_tp2_price, ew_tp3_price, total_bars
     FROM (
       SELECT
         EXTRACT(EPOCH FROM open_time)::bigint AS time,
         open, high, low, close, base_volume,
         ema_34_high, ema_34_close, ema_34_low, ema_8, ema_21, adx,
         ew_signal, ew_signal_type, ew_sl_strategy, ew_sl_pct, ew_sl_price,
-        ew_tp1_price, ew_tp2_price, ew_tp3_price
+        ew_tp1_price, ew_tp2_price, ew_tp3_price,
+        -- Total rows matching the filter, computed *before* LIMIT trims the
+        -- result: the SQL standard evaluates window functions after
+        -- WHERE/GROUP BY/HAVING but before ORDER BY/LIMIT, so this is the
+        -- true match count regardless of how small limit is. Lets the
+        -- caller tell "this is the whole series" apart from "this is a
+        -- truncated window that happens to look clean" (MUST FIX 1).
+        count(*) OVER () AS total_bars
       FROM ${table}
       WHERE symbol = $1
         AND interval = $2
@@ -163,6 +205,14 @@ export async function fetchCandles(params: CandleQueryParams): Promise<CandlesRe
     adx: toIndicatorPoints(rows, (row) => row.adx),
   };
 
+  const indicatorHoles: Quality['indicatorHoles'] = [];
+  for (const [name, points] of Object.entries(indicators) as [keyof Indicators, IndicatorPoint[]][]) {
+    const count = countHoles(points);
+    if (count > 0) {
+      indicatorHoles.push({ name, count });
+    }
+  }
+
   // ew_signal only ever holds 'BUY' or 'SELL' (never an exit signal) — see
   // the schema notes in the project docs. Trusted as documented, not
   // re-validated at runtime.
@@ -182,6 +232,15 @@ export async function fetchCandles(params: CandleQueryParams): Promise<CandlesRe
   const times = rows.map((row) => row.time);
   const gaps = stepSeconds !== null ? detectGaps(times, stepSeconds) : [];
   const flatBars = findFlatBars(candles);
+  // 'unsupported-interval' means detectGaps above never ran — an empty
+  // `gaps` array here means "unchecked", not "no gaps found" (MUST FIX 2).
+  const gapCheck: Quality['gapCheck'] = stepSeconds === null ? 'unsupported-interval' : 'ok';
+
+  const barCount = rows.length;
+  // First row's total_bars is representative of every row (same window-function
+  // value throughout); zero rows means zero matches, not "unknown".
+  const totalBars = barCount > 0 ? rows[0].total_bars : 0;
+  const truncated = totalBars > barCount;
 
   return {
     symbol,
@@ -189,10 +248,12 @@ export async function fetchCandles(params: CandleQueryParams): Promise<CandlesRe
     source,
     stepSeconds,
     hasAdx,
-    barCount: rows.length,
+    barCount,
+    totalBars,
+    truncated,
     candles,
     indicators,
     signals,
-    quality: { gaps, flatBars },
+    quality: { gaps, flatBars, gapCheck, indicatorHoles },
   };
 }

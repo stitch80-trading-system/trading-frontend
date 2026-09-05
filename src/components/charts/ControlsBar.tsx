@@ -13,6 +13,16 @@ interface ControlsBarProps {
   onSymbolChange: (symbol: string) => void;
   onIntervalChange: (interval: string) => void;
   currentSeries: SeriesSummary | null;
+  /**
+   * ADX availability for the *currently fetched* candles response — the
+   * same value the chart's ADX pane renders from (data.hasAdx), not the
+   * whole-series `currentSeries.hasAdx`. Those two used to disagree under
+   * truncation (whole series has ADX somewhere, but not in the fetched
+   * window), so this field reads "computed"/"not computed" and the pane
+   * would show/hide in agreement. Null while no candles response is loaded
+   * yet.
+   */
+  hasAdx: boolean | null;
 }
 
 const SOURCE_OPTIONS: { value: Source; label: string }[] = [
@@ -29,6 +39,7 @@ export function ControlsBar({
   onSymbolChange,
   onIntervalChange,
   currentSeries,
+  hasAdx,
 }: ControlsBarProps) {
   const symbols = uniqueSymbols(seriesList);
   const intervals = intervalsForSymbol(seriesList, selection.symbol);
@@ -106,9 +117,7 @@ export function ControlsBar({
 
       <div className="flex flex-col gap-1">
         <span className="text-xs uppercase tracking-wide text-slate-500">ADX</span>
-        <span className="text-sm text-slate-200">
-          {currentSeries ? (currentSeries.hasAdx ? 'computed' : 'not computed') : '—'}
-        </span>
+        <span className="text-sm text-slate-200">{hasAdx === null ? '—' : hasAdx ? 'computed' : 'not computed'}</span>
       </div>
     </div>
   );
