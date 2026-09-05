@@ -43,9 +43,8 @@ docker compose -f ../devops/docker/full-stack.yaml --profile frontend up -d --bu
 
 It reads `DATABASE_URL` from the same `TIMESCALEDB_USER` / `TIMESCALEDB_PASSWORD`
 / `TIMESCALEDB_DB` variables the rest of the stack already uses, pointed at the
-`timescaledb` service instead of `localhost`. It's mapped to host port 3000,
-same as `grafana` in that file — don't run both profiles together without
-remapping one of them.
+`timescaledb` service instead of `localhost`. It listens on host port **3001**
+(`http://localhost:3001`) — grafana already owns 3000 in that file.
 
 ## Tests
 
