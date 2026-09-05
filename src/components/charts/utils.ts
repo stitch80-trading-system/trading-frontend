@@ -1,0 +1,85 @@
+import type { SeriesSummary } from '@/lib/types';
+
+/**
+ * Frontend-only helpers for the chart viewer. Deliberately kept out of
+ * `src/lib/` — that directory is the verified backend contract (queries,
+ * gap/interval math, response types) and this file has nothing to do with
+ * it; it just shapes already-fetched data for the UI.
+ */
+
+export const DEFAULT_SYMBOL = 'BTCUSDT';
+export const DEFAULT_INTERVAL = '4h';
+
+export interface Selection {
+  symbol: string;
+  interval: string;
+}
+
+/** Epoch seconds -> "YYYY-MM-DD HH:mm UTC". */
+export function formatUtc(epochSeconds: number): string {
+  const iso = new Date(epochSeconds * 1000).toISOString();
+  return `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
+}
+
+/** Unique symbols in the order the API returned them (already sorted). */
+export function uniqueSymbols(series: SeriesSummary[]): string[] {
+  const seen = new Set<string>();
+  const symbols: string[] = [];
+  for (const entry of series) {
+    if (!seen.has(entry.symbol)) {
+      seen.add(entry.symbol);
+      symbols.push(entry.symbol);
+    }
+  }
+  return symbols;
+}
+
+/** Intervals available for one symbol, in the order the API returned them. */
+export function intervalsForSymbol(series: SeriesSummary[], symbol: string): string[] {
+  return series.filter((entry) => entry.symbol === symbol).map((entry) => entry.interval);
+}
+
+/**
+ * Picks a valid (symbol, interval) pair out of a freshly-fetched series
+ * list: keep the caller's current selection if it still exists, otherwise
+ * prefer BTCUSDT/4h, otherwise fall back to whatever sorts first. Returns
+ * empty strings when the list itself is empty (nothing to select — e.g.
+ * source=live with no realtime producer running).
+ */
+export function resolveSelection(series: SeriesSummary[], current: Selection): Selection {
+  const symbols = uniqueSymbols(series);
+  if (symbols.length === 0) {
+    return { symbol: '', interval: '' };
+  }
+
+  const symbol = symbols.includes(current.symbol)
+    ? current.symbol
+    : symbols.includes(DEFAULT_SYMBOL)
+      ? DEFAULT_SYMBOL
+      : symbols[0];
+
+  const interval = resolveIntervalForSymbol(series, symbol, current.interval);
+
+  return { symbol, interval };
+}
+
+/**
+ * Picks a valid interval for `symbol`: keeps `currentInterval` if it exists
+ * for that symbol, otherwise prefers the default interval, otherwise falls
+ * back to the first one available. Used both when the symbol select changes
+ * directly and as part of resolveSelection above.
+ */
+export function resolveIntervalForSymbol(
+  series: SeriesSummary[],
+  symbol: string,
+  currentInterval: string
+): string {
+  const intervals = intervalsForSymbol(series, symbol);
+  if (intervals.includes(currentInterval)) {
+    return currentInterval;
+  }
+  if (intervals.includes(DEFAULT_INTERVAL)) {
+    return DEFAULT_INTERVAL;
+  }
+  return intervals[0] ?? '';
+}
