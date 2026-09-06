@@ -120,8 +120,13 @@ export function QualityPanel({
         </span>
       </div>
 
+      {/* The detail list is bounded and scrollable. A proxy series can list 100+ holiday
+          gaps, and unbounded it grew this panel to 2,715px inside a 720px viewport — the
+          page itself does not scroll, so the chart was rendered but unreachable, exactly
+          for the series that most need looking at. The counts above are never clipped;
+          only this detail list scrolls. */}
       {hasWarningLines && (
-        <ul className="mt-2 flex flex-col gap-1 border-t border-white/10 pt-2">
+        <ul className="mt-2 flex max-h-48 flex-col gap-1 overflow-y-auto border-t border-white/10 pt-2">
           {truncated && (
             <li className="font-semibold text-amber-200">
               Showing newest {barCount.toLocaleString()} of {totalBars.toLocaleString()} bars — gap analysis
