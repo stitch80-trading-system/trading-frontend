@@ -49,6 +49,14 @@ export interface Gap {
   afterTime: number; // epoch seconds
   beforeTime: number; // epoch seconds
   missingBars: number;
+  // Weekend absences are expected for proxy (Yahoo daily) series and must
+  // never inflate the "clean" signal the same way a genuine gap does — see
+  // classifyGap in gaps.ts. Optional because detectGaps itself never sets
+  // this (it stays provenance-blind); only the classification step in
+  // queries.ts does, gated on data_source === 'proxy'. Every Gap inside an
+  // API response's Quality.gaps is fully classified by the time it leaves
+  // fetchCandles — 'other' unconditionally for venue/unknown/mixed.
+  kind?: 'weekend' | 'other';
 }
 
 export interface Quality {

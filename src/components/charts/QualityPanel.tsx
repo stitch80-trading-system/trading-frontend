@@ -1,6 +1,7 @@
 'use client';
 
 import type { IChartApi, UTCTimestamp } from 'lightweight-charts';
+import { resolveQualityState } from '@/lib/gaps';
 import type { Quality } from '@/lib/types';
 import { formatUtc } from './utils';
 
@@ -17,9 +18,12 @@ interface QualityPanelProps {
 /**
  * Data-quality banner + clickable gap list. This is the point of the whole
  * phase: with up to ~5,869 bars in a series, a hole is otherwise impossible
- * to spot by eye. No weekday/calendar special-casing — these are 24/7 venue
- * feeds (crypto and HIP-3 perps both trade weekends), so every gap listed
- * here is a genuine one, same as `detectGaps` already decided.
+ * to spot by eye. No weekday/calendar special-casing happens in this
+ * component — by the time `quality.gaps` gets here every gap already
+ * carries a `kind` decided upstream (fetchCandles in queries.ts, gated on
+ * data_source === 'proxy'): a venue/unknown/mixed series never has a
+ * 'weekend'-kind gap at all, so this component reacts to `kind`, it doesn't
+ * need to know the series' provenance itself.
  *
  * "Clean" is deliberately strict. Truncation, an unrecognised interval (gap
  * detection never ran) and mid-series indicator holes are all just as much
@@ -27,6 +31,16 @@ interface QualityPanelProps {
  * a backfilled instrument must never see a green "clean" banner over a series
  * that was only partially inspected. Each of these gets the same warning
  * treatment as a gap: a bold line in the same list, not a quiet footnote.
+ *
+ * Weekend gaps on a proxy series are the one deliberate exception: a
+ * genuinely gap-free proxy series still has hundreds of them (Yahoo daily
+ * has no Saturday/Sunday bars), so counting them against "clean" would keep
+ * the banner permanently amber for every proxy series and bury the signal.
+ * But the word "clean" must never appear unqualified over a series with ANY
+ * unexplained absence, so a proxy series with weekend gaps and nothing else
+ * wrong gets a third, distinct headline ("clean apart from N weekend
+ * gaps") — never the bare "clean" text, and never styled or worded the same
+ * as a real "issues found".
  */
 export function QualityPanel({
   quality,
@@ -38,13 +52,33 @@ export function QualityPanel({
   userControlledRangeRef,
 }: QualityPanelProps) {
   const gapCount = quality.gaps.length;
+  // `!== 'weekend'` rather than `=== 'other'` so a gap that somehow reaches
+  // here unclassified (kind undefined) defaults to the conservative bucket
+  // — counted against clean and listed individually — instead of silently
+  // vanishing from both. In practice every gap in an API response is fully
+  // classified (see queries.ts) so this only matters as a safety net.
+  const otherGaps = quality.gaps.filter((gap) => gap.kind !== 'weekend');
+  const weekendGaps = quality.gaps.filter((gap) => gap.kind === 'weekend');
+  const otherGapCount = otherGaps.length;
+  const weekendGapCount = weekendGaps.length;
   const missingBars = quality.gaps.reduce((sum, gap) => sum + gap.missingBars, 0);
+  const weekendMissingBars = weekendGaps.reduce((sum, gap) => sum + gap.missingBars, 0);
   const flatCount = quality.flatBars.length;
   const gapCheckUnavailable = quality.gapCheck === 'unsupported-interval';
   const indicatorHoles = quality.indicatorHoles;
 
-  const clean =
-    gapCount === 0 && flatCount === 0 && !gapCheckUnavailable && !truncated && indicatorHoles.length === 0;
+  // The three-state "clean" decision is a pure function in lib/gaps.ts —
+  // see resolveQualityState's doc — so it stays unit-testable without a
+  // component-rendering harness (this repo doesn't have one).
+  const qualityState = resolveQualityState(quality, truncated);
+  const clean = qualityState === 'clean';
+  const cleanApartFromWeekends = qualityState === 'clean-apart-from-weekends';
+
+  const headline = clean
+    ? 'Data quality: clean'
+    : cleanApartFromWeekends
+      ? `Data quality: clean apart from ${weekendGapCount} weekend gap${weekendGapCount === 1 ? '' : 's'}`
+      : 'Data quality: issues found';
 
   const hasWarningLines = truncated || gapCheckUnavailable || indicatorHoles.length > 0 || gapCount > 0;
 
@@ -73,9 +107,10 @@ export function QualityPanel({
       }`}
     >
       <div className="flex flex-wrap items-center gap-4">
-        <span className="font-semibold">{clean ? 'Data quality: clean' : 'Data quality: issues found'}</span>
+        <span className="font-semibold">{headline}</span>
         <span>
           {gapCount} gap{gapCount === 1 ? '' : 's'}
+          {weekendGapCount > 0 && ` (${weekendGapCount} weekend · ${otherGapCount} other)`}
         </span>
         <span>
           {missingBars} missing bar{missingBars === 1 ? '' : 's'}
@@ -103,7 +138,13 @@ export function QualityPanel({
               Indicator holes: {indicatorHoles.map((hole) => `${hole.name} (${hole.count})`).join(', ')}
             </li>
           )}
-          {quality.gaps.map((gap) => (
+          {weekendGapCount > 0 && (
+            <li className="text-amber-300/80">
+              {weekendGapCount} weekend gap{weekendGapCount === 1 ? '' : 's'} ({weekendMissingBars} missing bar
+              {weekendMissingBars === 1 ? '' : 's'}) — not shown individually, expected for proxy data
+            </li>
+          )}
+          {otherGaps.map((gap) => (
             <li key={`${gap.afterTime}-${gap.beforeTime}`}>
               <button
                 type="button"

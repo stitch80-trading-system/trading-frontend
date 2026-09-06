@@ -1,11 +1,12 @@
 import { getPool } from './db';
-import { detectGaps, findFlatBars } from './gaps';
+import { classifyGap, detectGaps, findFlatBars } from './gaps';
 import { intervalToSeconds } from './intervals';
 import { SOURCES, type Source } from './sources';
 import type {
   Candle,
   CandlesResponse,
   DataSource,
+  Gap,
   Indicators,
   IndicatorPoint,
   Quality,
@@ -287,7 +288,25 @@ export async function fetchCandles(params: CandleQueryParams): Promise<CandlesRe
 
   const hasAdx = rows.some((row) => row.adx !== null);
   const times = rows.map((row) => row.time);
-  const gaps = stepSeconds !== null ? detectGaps(times, stepSeconds) : [];
+
+  // Same mixed/unknown logic as fetchSeriesSummary, computed here in JS
+  // across the rows already fetched rather than in a second query — see
+  // minMaxDataSource and resolveDataSource above. Computed ahead of `gaps`
+  // below because gap classification is gated on it.
+  const { min: minDataSource, max: maxDataSource } = minMaxDataSource(rows.map((row) => row.data_source));
+  const dataSource = resolveDataSource(minDataSource, maxDataSource);
+
+  // Weekend-vs-genuine classification only ever runs for proxy (Yahoo
+  // daily) series. Venue, unknown and mixed all get 'other' unconditionally
+  // — no calendar special-casing for real venue feeds, which are 24/7 (see
+  // detectGaps' own KDoc warning above, and classifyGap's in gaps.ts).
+  const gaps: Gap[] =
+    stepSeconds === null
+      ? []
+      : detectGaps(times, stepSeconds).map((gap) => {
+          const kind: 'weekend' | 'other' = dataSource === 'proxy' ? classifyGap(gap, stepSeconds) : 'other';
+          return { ...gap, kind };
+        });
   const flatBars = findFlatBars(candles);
   // 'unsupported-interval' means detectGaps above never ran — an empty
   // `gaps` array here means "unchecked", not "no gaps found" (MUST FIX 2).
@@ -298,12 +317,6 @@ export async function fetchCandles(params: CandleQueryParams): Promise<CandlesRe
   // value throughout); zero rows means zero matches, not "unknown".
   const totalBars = barCount > 0 ? rows[0].total_bars : 0;
   const truncated = totalBars > barCount;
-
-  // Same mixed/unknown logic as fetchSeriesSummary, computed here in JS
-  // across the rows already fetched rather than in a second query — see
-  // minMaxDataSource and resolveDataSource above.
-  const { min: minDataSource, max: maxDataSource } = minMaxDataSource(rows.map((row) => row.data_source));
-  const dataSource = resolveDataSource(minDataSource, maxDataSource);
 
   return {
     symbol,
