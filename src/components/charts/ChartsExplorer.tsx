@@ -189,6 +189,7 @@ export function ChartsExplorer() {
         onIntervalChange={handleIntervalChange}
         currentSeries={currentSeries}
         hasAdx={candles ? candles.hasAdx : null}
+        dataSource={candles ? candles.dataSource : null}
       />
 
       <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6 py-3">

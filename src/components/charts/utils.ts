@@ -40,6 +40,17 @@ export function intervalsForSymbol(series: SeriesSummary[], symbol: string): str
 }
 
 /**
+ * True when any series entry for `symbol` is sourced from a proxy feed
+ * (Yahoo daily, Tier B) rather than the venue. The symbol <select> is plain
+ * markup and can't carry the ProvenanceBadge's styling, so ControlsBar uses
+ * this to append a plain-text "· proxy" marker to the option label instead
+ * — provenance visible before a series is even selected, not only after.
+ */
+export function symbolHasProxyData(series: SeriesSummary[], symbol: string): boolean {
+  return series.some((entry) => entry.symbol === symbol && entry.dataSource === 'proxy');
+}
+
+/**
  * Picks a valid (symbol, interval) pair out of a freshly-fetched series
  * list: keep the caller's current selection if it still exists, otherwise
  * prefer BTCUSDT/4h, otherwise fall back to whatever sorts first. Returns

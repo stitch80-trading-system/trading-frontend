@@ -1,8 +1,9 @@
 'use client';
 
-import type { SeriesSummary } from '@/lib/types';
+import type { DataSource, SeriesSummary } from '@/lib/types';
 import type { Source } from '@/lib/sources';
-import { formatUtc, intervalsForSymbol, uniqueSymbols, type Selection } from './utils';
+import { ProvenanceBadge } from './ProvenanceBadge';
+import { formatUtc, intervalsForSymbol, symbolHasProxyData, uniqueSymbols, type Selection } from './utils';
 
 interface ControlsBarProps {
   source: Source;
@@ -23,6 +24,14 @@ interface ControlsBarProps {
    * yet.
    */
   hasAdx: boolean | null;
+  /**
+   * Data provenance for the *currently fetched* candles response — same
+   * truncation rationale as hasAdx above: the whole-series
+   * `currentSeries.dataSource` can disagree with the fetched window, so
+   * this renders what's actually on screen. Null while no candles response
+   * is loaded yet.
+   */
+  dataSource: DataSource | null;
 }
 
 const SOURCE_OPTIONS: { value: Source; label: string }[] = [
@@ -40,6 +49,7 @@ export function ControlsBar({
   onIntervalChange,
   currentSeries,
   hasAdx,
+  dataSource,
 }: ControlsBarProps) {
   const symbols = uniqueSymbols(seriesList);
   const intervals = intervalsForSymbol(seriesList, selection.symbol);
@@ -78,7 +88,7 @@ export function ControlsBar({
           {symbols.length === 0 && <option value="">—</option>}
           {symbols.map((symbol) => (
             <option key={symbol} value={symbol}>
-              {symbol}
+              {symbolHasProxyData(seriesList, symbol) ? `${symbol} · proxy` : symbol}
             </option>
           ))}
         </select>
@@ -118,6 +128,15 @@ export function ControlsBar({
       <div className="flex flex-col gap-1">
         <span className="text-xs uppercase tracking-wide text-slate-500">ADX</span>
         <span className="text-sm text-slate-200">{hasAdx === null ? '—' : hasAdx ? 'computed' : 'not computed'}</span>
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <span className="text-xs uppercase tracking-wide text-slate-500">Provenance</span>
+        {dataSource === null ? (
+          <span className="text-sm text-slate-200">—</span>
+        ) : (
+          <ProvenanceBadge dataSource={dataSource} />
+        )}
       </div>
     </div>
   );

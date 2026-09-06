@@ -5,12 +5,55 @@ import { SOURCES, type Source } from './sources';
 import type {
   Candle,
   CandlesResponse,
+  DataSource,
   Indicators,
   IndicatorPoint,
   Quality,
   Signal,
   SeriesSummary,
 } from './types';
+
+/**
+ * Postgres's MIN()/MAX() aggregates over a text column ignore NULLs unless
+ * every value in the group is NULL (in which case the result is NULL). This
+ * file leans on that to detect "more than one data_source value present"
+ * cheaply: min/max is a single pass, no DISTINCT sort, and (per the note on
+ * fetchSeriesSummary below) this database is known to stall on heavier
+ * aggregates. minMaxDataSource mirrors the same computation in JS for
+ * fetchCandles, which already has every row in hand and doesn't need a
+ * second query to get it.
+ */
+function minMaxDataSource(values: (string | null)[]): { min: string | null; max: string | null } {
+  let min: string | null = null;
+  let max: string | null = null;
+  for (const value of values) {
+    if (value === null) continue;
+    if (min === null || value < min) min = value;
+    if (max === null || value > max) max = value;
+  }
+  return { min, max };
+}
+
+/**
+ * Anything other than the two known values is NOT venue — NULL and any
+ * unrecognised string both fall through to 'unknown'. Mirrors the engine,
+ * where absent provenance also maps to "unknown" rather than defaulting to
+ * "venue".
+ */
+function normalizeDataSource(value: string | null): 'venue' | 'proxy' | 'unknown' {
+  return value === 'venue' || value === 'proxy' ? value : 'unknown';
+}
+
+/**
+ * Derives one DataSource for a group of rows from the min/max of their raw
+ * data_source values: disagreement means more than one distinct value is
+ * present, so the group is 'mixed' regardless of what those values are.
+ * Agreement — including both NULL, i.e. no data_source recorded at all —
+ * means a single value covers the whole group.
+ */
+function resolveDataSource(min: string | null, max: string | null): DataSource {
+  return min !== max ? 'mixed' : normalizeDataSource(min);
+}
 
 interface SeriesSummaryRow {
   symbol: string;
@@ -19,6 +62,8 @@ interface SeriesSummaryRow {
   first_time: number;
   last_time: number;
   has_adx: boolean;
+  min_data_source: string | null;
+  max_data_source: string | null;
 }
 
 /**
@@ -40,7 +85,9 @@ export async function fetchSeriesSummary(source: Source): Promise<SeriesSummary[
       count(*) AS bar_count,
       EXTRACT(EPOCH FROM min(open_time))::bigint AS first_time,
       EXTRACT(EPOCH FROM max(open_time))::bigint AS last_time,
-      count(adx) > 0 AS has_adx
+      count(adx) > 0 AS has_adx,
+      min(data_source) AS min_data_source,
+      max(data_source) AS max_data_source
     FROM ${table}
     GROUP BY symbol, interval
     ORDER BY symbol, interval
@@ -53,6 +100,7 @@ export async function fetchSeriesSummary(source: Source): Promise<SeriesSummary[
     firstTime: row.first_time,
     lastTime: row.last_time,
     hasAdx: row.has_adx,
+    dataSource: resolveDataSource(row.min_data_source, row.max_data_source),
   }));
 }
 
@@ -77,6 +125,7 @@ interface CandleRow {
   ew_tp1_price: number | null;
   ew_tp2_price: number | null;
   ew_tp3_price: number | null;
+  data_source: string | null;
   /**
    * Total rows matching symbol/interval/from/to, *before* `LIMIT` trimmed
    * the result — same value on every row (a `count(*) OVER ()` window
@@ -159,14 +208,14 @@ export async function fetchCandles(params: CandleQueryParams): Promise<CandlesRe
       time, open, high, low, close, base_volume,
       ema_34_high, ema_34_close, ema_34_low, ema_8, ema_21, adx,
       ew_signal, ew_signal_type, ew_sl_strategy, ew_sl_pct, ew_sl_price,
-      ew_tp1_price, ew_tp2_price, ew_tp3_price, total_bars
+      ew_tp1_price, ew_tp2_price, ew_tp3_price, data_source, total_bars
     FROM (
       SELECT
         EXTRACT(EPOCH FROM open_time)::bigint AS time,
         open, high, low, close, base_volume,
         ema_34_high, ema_34_close, ema_34_low, ema_8, ema_21, adx,
         ew_signal, ew_signal_type, ew_sl_strategy, ew_sl_pct, ew_sl_price,
-        ew_tp1_price, ew_tp2_price, ew_tp3_price,
+        ew_tp1_price, ew_tp2_price, ew_tp3_price, data_source,
         -- Total rows matching the filter, computed *before* LIMIT trims the
         -- result: the SQL standard evaluates window functions after
         -- WHERE/GROUP BY/HAVING but before ORDER BY/LIMIT, so this is the
@@ -250,10 +299,17 @@ export async function fetchCandles(params: CandleQueryParams): Promise<CandlesRe
   const totalBars = barCount > 0 ? rows[0].total_bars : 0;
   const truncated = totalBars > barCount;
 
+  // Same mixed/unknown logic as fetchSeriesSummary, computed here in JS
+  // across the rows already fetched rather than in a second query — see
+  // minMaxDataSource and resolveDataSource above.
+  const { min: minDataSource, max: maxDataSource } = minMaxDataSource(rows.map((row) => row.data_source));
+  const dataSource = resolveDataSource(minDataSource, maxDataSource);
+
   return {
     symbol,
     interval,
     source,
+    dataSource,
     stepSeconds,
     hasAdx,
     barCount,

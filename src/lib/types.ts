@@ -64,6 +64,18 @@ export interface Quality {
   indicatorHoles: { name: string; count: number }[];
 }
 
+/**
+ * Provenance of the underlying bars, from the `data_source` column on the
+ * enriched_klines tables. `'venue'` is a real exchange feed and may gate
+ * capital; `'proxy'` is Yahoo daily data (Tier B) and must NEVER gate
+ * capital. `'unknown'` covers NULL and any unrecognised value — deliberately
+ * not folded into `'venue'`, mirroring the engine, where absent provenance
+ * also maps to `"unknown"` rather than defaulting to `"venue"`. `'mixed'`
+ * means more than one of these values was present across the rows a
+ * summary or response covers.
+ */
+export type DataSource = 'venue' | 'proxy' | 'unknown' | 'mixed';
+
 export interface SeriesSummary {
   symbol: string;
   interval: string;
@@ -71,6 +83,7 @@ export interface SeriesSummary {
   firstTime: number; // epoch seconds
   lastTime: number; // epoch seconds
   hasAdx: boolean;
+  dataSource: DataSource;
 }
 
 export interface SeriesResponse {
@@ -81,6 +94,7 @@ export interface CandlesResponse {
   symbol: string;
   interval: string;
   source: string;
+  dataSource: DataSource;
   stepSeconds: number | null; // null when the interval string couldn't be parsed
   hasAdx: boolean;
   barCount: number; // rows actually returned (after `limit`)

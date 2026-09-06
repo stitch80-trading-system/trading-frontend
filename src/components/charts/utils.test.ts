@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { SeriesSummary } from '@/lib/types';
-import { DEFAULT_INTERVAL, DEFAULT_SYMBOL, resolveIntervalForSymbol, resolveSelection } from './utils';
+import {
+  DEFAULT_INTERVAL,
+  DEFAULT_SYMBOL,
+  resolveIntervalForSymbol,
+  resolveSelection,
+  symbolHasProxyData,
+} from './utils';
 
-function series(symbol: string, interval: string): SeriesSummary {
-  return { symbol, interval, barCount: 1, firstTime: 0, lastTime: 1, hasAdx: false };
+function series(symbol: string, interval: string, dataSource: SeriesSummary['dataSource'] = 'venue'): SeriesSummary {
+  return { symbol, interval, barCount: 1, firstTime: 0, lastTime: 1, hasAdx: false, dataSource };
 }
 
 describe('resolveSelection', () => {
@@ -63,5 +69,26 @@ describe('resolveIntervalForSymbol', () => {
 
   it('returns an empty string when the symbol has no intervals at all', () => {
     expect(resolveIntervalForSymbol([], 'BTCUSDT', '4h')).toBe('');
+  });
+});
+
+describe('symbolHasProxyData', () => {
+  it('is false when every entry for the symbol is venue', () => {
+    const list = [series('BTCUSDT', '4h'), series('BTCUSDT', '1d')];
+    expect(symbolHasProxyData(list, 'BTCUSDT')).toBe(false);
+  });
+
+  it('is true when any entry for the symbol is proxy', () => {
+    const list = [series('GOLD', '1d', 'proxy')];
+    expect(symbolHasProxyData(list, 'GOLD')).toBe(true);
+  });
+
+  it('does not flag a different symbol that happens to be proxy', () => {
+    const list = [series('GOLD', '1d', 'proxy'), series('XAUUSDT', '1d', 'venue')];
+    expect(symbolHasProxyData(list, 'XAUUSDT')).toBe(false);
+  });
+
+  it('is false for a symbol not present in the list', () => {
+    expect(symbolHasProxyData([], 'GOLD')).toBe(false);
   });
 });
