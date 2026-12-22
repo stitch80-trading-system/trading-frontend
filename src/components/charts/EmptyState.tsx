@@ -3,10 +3,9 @@ import type { Source } from '@/lib/sources';
 interface EmptyStateProps {
   source: Source;
   tableName: string;
-  /** The selected (symbol, interval), when there is one — omitted when the
-   *  whole source has no series at all (nothing to name). */
-  symbol?: string;
-  interval?: string;
+  /** The selected (symbol, interval). */
+  symbol: string;
+  interval: string;
 }
 
 /**
@@ -21,7 +20,7 @@ interface EmptyStateProps {
  */
 export function EmptyState({ source, tableName, symbol, interval }: EmptyStateProps) {
   const tableCode = <code className="rounded bg-slate-800 px-1 py-0.5 text-slate-300">{tableName}</code>;
-  const selectionSuffix = symbol && interval ? ` for ${symbol} ${interval}` : '';
+  const selectionSuffix = ` for ${symbol} ${interval}`;
 
   return (
     <div className="flex flex-1 items-center justify-center rounded border border-dashed border-slate-700 bg-slate-900/30 px-6 py-24 text-center">

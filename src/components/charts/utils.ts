@@ -42,20 +42,30 @@ export function intervalsForSymbol(series: SeriesSummary[], symbol: string): str
 /**
  * True when any series entry for `symbol` is sourced from a proxy feed
  * (Yahoo daily, Tier B) rather than the venue. The symbol <select> is plain
- * markup and can't carry the ProvenanceBadge's styling, so ControlsBar uses
- * this to append a plain-text "· proxy" marker to the option label instead
- * — provenance visible before a series is even selected, not only after.
+ * markup and can't carry the ProvenanceBadge's styling, so
+ * symbolOptionLabel below adds a plain-text "(proxy)" marker instead —
+ * provenance visible before a series is even selected, not only after.
  */
 export function symbolHasProxyData(series: SeriesSummary[], symbol: string): boolean {
-  return series.some((entry) => entry.symbol === symbol && entry.dataSource === 'proxy');
+  return series.some((entry) => entry.symbol === symbol && entry.venue === 'yahoo');
+}
+
+/** "BTCUSDT · binance · crypto-complex"; the bare symbol when it isn't listed. */
+export function symbolOptionLabel(series: SeriesSummary[], symbol: string): string {
+  const entry = series.find((candidate) => candidate.symbol === symbol);
+  if (!entry) {
+    return symbol;
+  }
+  const venue = symbolHasProxyData(series, symbol) ? `${entry.venue} (proxy)` : entry.venue;
+  return `${symbol} · ${venue} · ${entry.clusterId}`;
 }
 
 /**
  * Picks a valid (symbol, interval) pair out of a freshly-fetched series
  * list: keep the caller's current selection if it still exists, otherwise
  * prefer BTCUSDT/4h, otherwise fall back to whatever sorts first. Returns
- * empty strings when the list itself is empty (nothing to select — e.g.
- * source=live with no realtime producer running).
+ * empty strings when the list itself is empty (nothing to select — the
+ * registry has no enabled series).
  */
 export function resolveSelection(series: SeriesSummary[], current: Selection): Selection {
   const symbols = uniqueSymbols(series);

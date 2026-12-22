@@ -18,11 +18,9 @@ import type {
  * Postgres's MIN()/MAX() aggregates over a text column ignore NULLs unless
  * every value in the group is NULL (in which case the result is NULL). This
  * file leans on that to detect "more than one data_source value present"
- * cheaply: min/max is a single pass, no DISTINCT sort, and (per the note on
- * fetchSeriesSummary below) this database is known to stall on heavier
- * aggregates. minMaxDataSource mirrors the same computation in JS for
- * fetchCandles, which already has every row in hand and doesn't need a
- * second query to get it.
+ * cheaply: min/max is a single pass, no DISTINCT sort. minMaxDataSource
+ * computes the same thing in JS for fetchCandles, which already has every row
+ * in hand and doesn't need a second query to get it.
  */
 function minMaxDataSource(values: (string | null)[]): { min: string | null; max: string | null } {
   let min: string | null = null;
@@ -57,51 +55,40 @@ function resolveDataSource(min: string | null, max: string | null): DataSource {
 }
 
 interface SeriesSummaryRow {
-  symbol: string;
+  storage_symbol: string;
   interval: string;
+  venue: SeriesSummary['venue'];
+  cluster_id: string;
+  display_name: string;
+  tier: SeriesSummary['tier'];
+  may_gate_capital: boolean;
   bar_count: number;
-  first_time: number;
-  last_time: number;
-  has_adx: boolean;
-  min_data_source: string | null;
-  max_data_source: string | null;
 }
 
 /**
- * One row per distinct (symbol, interval) in `source`, ordered by symbol then
- * interval. Deliberately a single GROUP BY query rather than one query per
- * series.
- *
- * `table` always comes from the SOURCES map (see sources.ts) — `source` is a
- * validated key by the time it reaches this function, never a raw string, so
- * interpolating the looked-up table name here is safe.
+ * One row per enabled (symbol, interval) in the instrument registry, ordered
+ * by symbol then interval. Deliberately never touches the klines tables:
+ * aggregating over them is what stalls this database.
  */
-export async function fetchSeriesSummary(source: Source): Promise<SeriesSummary[]> {
-  const table = SOURCES[source];
-
+export async function fetchSeriesSummary(): Promise<SeriesSummary[]> {
   const { rows } = await getPool().query<SeriesSummaryRow>(`
     SELECT
-      symbol,
-      interval,
-      count(*) AS bar_count,
-      EXTRACT(EPOCH FROM min(open_time))::bigint AS first_time,
-      EXTRACT(EPOCH FROM max(open_time))::bigint AS last_time,
-      count(adx) > 0 AS has_adx,
-      min(data_source) AS min_data_source,
-      max(data_source) AS max_data_source
-    FROM ${table}
-    GROUP BY symbol, interval
-    ORDER BY symbol, interval
+      storage_symbol, "interval", venue, cluster_id, display_name, tier,
+      may_gate_capital, bar_count
+    FROM active_universe
+    WHERE enabled
+    ORDER BY storage_symbol, "interval"
   `);
 
   return rows.map((row) => ({
-    symbol: row.symbol,
+    symbol: row.storage_symbol,
     interval: row.interval,
+    venue: row.venue,
+    clusterId: row.cluster_id,
+    displayName: row.display_name,
+    tier: row.tier,
+    mayGateCapital: row.may_gate_capital,
     barCount: row.bar_count,
-    firstTime: row.first_time,
-    lastTime: row.last_time,
-    hasAdx: row.has_adx,
-    dataSource: resolveDataSource(row.min_data_source, row.max_data_source),
   }));
 }
 
@@ -289,10 +276,9 @@ export async function fetchCandles(params: CandleQueryParams): Promise<CandlesRe
   const hasAdx = rows.some((row) => row.adx !== null);
   const times = rows.map((row) => row.time);
 
-  // Same mixed/unknown logic as fetchSeriesSummary, computed here in JS
-  // across the rows already fetched rather than in a second query — see
-  // minMaxDataSource and resolveDataSource above. Computed ahead of `gaps`
-  // below because gap classification is gated on it.
+  // Computed in JS across the rows already fetched rather than in a second
+  // query — see minMaxDataSource and resolveDataSource above. Computed ahead
+  // of `gaps` below because gap classification is gated on it.
   const { min: minDataSource, max: maxDataSource } = minMaxDataSource(rows.map((row) => row.data_source));
   const dataSource = resolveDataSource(minDataSource, maxDataSource);
 

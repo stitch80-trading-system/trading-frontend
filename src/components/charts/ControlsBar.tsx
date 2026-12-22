@@ -1,37 +1,25 @@
 'use client';
 
-import type { DataSource, SeriesSummary } from '@/lib/types';
+import type { CandlesResponse, SeriesSummary } from '@/lib/types';
 import type { Source } from '@/lib/sources';
 import { ProvenanceBadge } from './ProvenanceBadge';
-import { formatUtc, intervalsForSymbol, symbolHasProxyData, uniqueSymbols, type Selection } from './utils';
+import { formatUtc, intervalsForSymbol, symbolOptionLabel, uniqueSymbols, type Selection } from './utils';
 
 interface ControlsBarProps {
   source: Source;
   onSourceChange: (source: Source) => void;
   seriesList: SeriesSummary[];
-  seriesLoading: boolean;
   selection: Selection;
   onSymbolChange: (symbol: string) => void;
   onIntervalChange: (interval: string) => void;
   currentSeries: SeriesSummary | null;
   /**
-   * ADX availability for the *currently fetched* candles response — the
-   * same value the chart's ADX pane renders from (data.hasAdx), not the
-   * whole-series `currentSeries.hasAdx`. Those two used to disagree under
-   * truncation (whole series has ADX somewhere, but not in the fetched
-   * window), so this field reads "computed"/"not computed" and the pane
-   * would show/hide in agreement. Null while no candles response is loaded
-   * yet.
+   * The *currently fetched* candles response, which Bars, Range, ADX and
+   * Provenance all describe — so they agree with what's actually on screen
+   * (ADX reads the same data.hasAdx the chart's ADX pane renders from). Null
+   * while no candles response is loaded yet.
    */
-  hasAdx: boolean | null;
-  /**
-   * Data provenance for the *currently fetched* candles response — same
-   * truncation rationale as hasAdx above: the whole-series
-   * `currentSeries.dataSource` can disagree with the fetched window, so
-   * this renders what's actually on screen. Null while no candles response
-   * is loaded yet.
-   */
-  dataSource: DataSource | null;
+  candles: CandlesResponse | null;
 }
 
 const SOURCE_OPTIONS: { value: Source; label: string }[] = [
@@ -43,16 +31,18 @@ export function ControlsBar({
   source,
   onSourceChange,
   seriesList,
-  seriesLoading,
   selection,
   onSymbolChange,
   onIntervalChange,
   currentSeries,
-  hasAdx,
-  dataSource,
+  candles,
 }: ControlsBarProps) {
   const symbols = uniqueSymbols(seriesList);
   const intervals = intervalsForSymbol(seriesList, selection.symbol);
+  const hasAdx = candles ? candles.hasAdx : null;
+  const dataSource = candles ? candles.dataSource : null;
+  const firstCandle = candles?.candles[0];
+  const lastCandle = candles?.candles[candles.candles.length - 1];
 
   return (
     <div className="flex flex-wrap items-end gap-6 border-b border-slate-800 bg-slate-900/40 px-6 py-3">
@@ -88,7 +78,7 @@ export function ControlsBar({
           {symbols.length === 0 && <option value="">—</option>}
           {symbols.map((symbol) => (
             <option key={symbol} value={symbol}>
-              {symbolHasProxyData(seriesList, symbol) ? `${symbol} · proxy` : symbol}
+              {symbolOptionLabel(seriesList, symbol)}
             </option>
           ))}
         </select>
@@ -112,16 +102,29 @@ export function ControlsBar({
       </label>
 
       <div className="flex flex-col gap-1">
+        <span className="text-xs uppercase tracking-wide text-slate-500">Venue</span>
+        <span className="text-sm text-slate-200">{currentSeries?.venue ?? '—'}</span>
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <span className="text-xs uppercase tracking-wide text-slate-500">Cluster</span>
+        <span className="text-sm text-slate-200">{currentSeries?.clusterId ?? '—'}</span>
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <span className="text-xs uppercase tracking-wide text-slate-500">Tier</span>
+        <span className="text-sm text-slate-200">{currentSeries?.tier ?? '—'}</span>
+      </div>
+
+      <div className="flex flex-col gap-1">
         <span className="text-xs uppercase tracking-wide text-slate-500">Bars</span>
-        <span className="text-sm text-slate-200">
-          {seriesLoading ? '…' : (currentSeries?.barCount.toLocaleString() ?? '—')}
-        </span>
+        <span className="text-sm text-slate-200">{candles ? candles.totalBars.toLocaleString() : '—'}</span>
       </div>
 
       <div className="flex flex-col gap-1">
         <span className="text-xs uppercase tracking-wide text-slate-500">Range</span>
         <span className="text-sm text-slate-200">
-          {currentSeries ? `${formatUtc(currentSeries.firstTime)} → ${formatUtc(currentSeries.lastTime)}` : '—'}
+          {firstCandle && lastCandle ? `${formatUtc(firstCandle.time)} → ${formatUtc(lastCandle.time)}` : '—'}
         </span>
       </div>
 
