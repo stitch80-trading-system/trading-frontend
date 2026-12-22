@@ -150,7 +150,7 @@ export async function fetchSelection(run: RunSummary): Promise<SelectionRow[]> {
       test: { trades: r.testTrades, profitFactor: r.testProfitFactor, series: r.testSeries },
       gap: r.gap,
       candidates: r.candidates,
-      testPfAtLeastGate: r.overridesVerified,
+      overridesVerified: r.overridesVerified,
     })),
     cells.rows,
   );

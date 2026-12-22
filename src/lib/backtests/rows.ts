@@ -33,7 +33,7 @@ export interface SelectionRow {
   test: { trades: number; profitFactor: number | null; series: number | null };
   gap: number | null;
   candidates: number;
-  testPfAtLeastGate: boolean;
+  overridesVerified: boolean;
   trainPool: PooledStats | null;
   testPool: PooledStats | null;
   scopeSeriesCount: number;

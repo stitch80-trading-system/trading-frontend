@@ -1,4 +1,4 @@
-/** Mirrors MIN_TRADES in devops/scripts/run_selection.py — a change there must be made here. */
+/** Mirrors MIN_TRADES and MIN_TEST_TRADES in devops/scripts/run_selection.py — a change there must be made here. */
 export const MIN_TRADES = 20;
 /** Mirrors TEST_PF_GATE in devops/scripts/run_selection.py — a change there must be made here. */
 export const GATE_PROFIT_FACTOR = 1.5;
