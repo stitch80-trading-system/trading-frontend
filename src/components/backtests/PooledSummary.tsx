@@ -98,7 +98,8 @@ export function PooledSummary({
       )}
       {note === 'not-comparable' && (
         <p className="text-sm text-slate-400">
-          The L0 row in the selection table covers capital-eligible series only, so it is not comparable with this pool.
+          The L0 row in the selection table ignores these filters: it pools the capital-eligible series with at least{' '}
+          {MIN_TRADES} train trades, a different set from this pool.
         </p>
       )}
     </section>
