@@ -1,13 +1,28 @@
-import { classifyPf, GATE_PROFIT_FACTOR, type WindowStats } from '@/lib/backtests/stats';
+import {
+  classifyPf,
+  GATE_PROFIT_FACTOR,
+  highlightsGate,
+  type ConcentrationStatus,
+  type WindowStats,
+} from '@/lib/backtests/stats';
 
 /** The two numbers every judgement about a profit factor needs. */
 export type PfInput = Pick<WindowStats, 'trades' | 'profitFactor'> | null;
+
+/** Set when the figure pools several series, so the highlight can depend on concentration. */
+export type PooledInput = { seriesCount: number; status: ConcentrationStatus };
+
+interface PfProps {
+  stats: PfInput;
+  column: 'train' | 'test';
+  pooled?: PooledInput;
+}
 
 /**
  * A profit factor with its trade count. `column` matters: train is dimmed, and
  * only a usable test figure is ever highlighted.
  */
-export function PfValue({ stats, column }: { stats: PfInput; column: 'train' | 'test' }) {
+export function PfValue({ stats, column, pooled }: PfProps) {
   const full: WindowStats | null = stats && {
     grossProfit: 0,
     grossLoss: 0,
@@ -28,7 +43,7 @@ export function PfValue({ stats, column }: { stats: PfInput; column: 'train' | '
   }
 
   const value = full.profitFactor === null ? 'no losses' : full.profitFactor.toFixed(2);
-  const gate = kind === 'usable' && column === 'test' && full.profitFactor! >= GATE_PROFIT_FACTOR;
+  const gate = column === 'test' && highlightsGate(full, pooled);
   const tone = kind === 'noise' ? 'text-slate-500' : gate ? 'font-semibold text-emerald-300' : column === 'train' ? 'text-slate-400' : 'text-slate-100';
 
   return (
@@ -43,10 +58,10 @@ export function PfValue({ stats, column }: { stats: PfInput; column: 'train' | '
   );
 }
 
-export function PfCell({ stats, column }: { stats: PfInput; column: 'train' | 'test' }) {
+export function PfCell(props: PfProps) {
   return (
     <td className="whitespace-nowrap border-b border-slate-800/70 px-3 py-1.5 text-right align-top">
-      <PfValue stats={stats} column={column} />
+      <PfValue {...props} />
     </td>
   );
 }

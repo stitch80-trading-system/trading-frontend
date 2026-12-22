@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { compareByTest } from '@/lib/backtests/stats';
 import { poolWindow, seriesHref, seriesKey, type InstrumentRow } from '@/lib/backtests/rows';
-import { fmtPct, fmtShare, LINK, ROW_HEADER, TABLE, TABLE_WRAPPER, TD, TD_NUM, TH, TH_NUM } from './format';
+import { fmtPct, fmtShare, LINK, noiseTone, ROW_HEADER, TABLE, TABLE_WRAPPER, TD, TD_NUM, TH, TH_NUM } from './format';
 import { PfCell } from './PfCell';
 
 export function InstrumentTable({ rows, runId }: { rows: InstrumentRow[]; runId: number }) {
@@ -16,7 +16,7 @@ export function InstrumentTable({ rows, runId }: { rows: InstrumentRow[]; runId:
   return (
     <div className={TABLE_WRAPPER}>
       <table className={TABLE}>
-        <caption className="sr-only">One configuration on each series, best usable test result first</caption>
+        <caption className="sr-only">One configuration on each series, usable test results first by PF, then noise by trade count</caption>
         <thead>
           <tr>
             {['Series', 'Venue', 'Cluster', 'Tier'].map((label) => (
@@ -45,9 +45,9 @@ export function InstrumentTable({ rows, runId }: { rows: InstrumentRow[]; runId:
               <td className={TD}>{row.tier}</td>
               <PfCell stats={row.train} column="train" />
               <PfCell stats={row.test} column="test" />
-              <td className={TD_NUM}>{fmtPct(row.test?.returnPct ?? null)}</td>
-              <td className={TD_NUM}>{fmtPct(row.test?.maxDdPct ?? null)}</td>
-              <td className={TD_NUM}>
+              <td className={`${TD_NUM} ${noiseTone(row.test)}`}>{fmtPct(row.test?.returnPct ?? null)}</td>
+              <td className={`${TD_NUM} ${noiseTone(row.test)}`}>{fmtPct(row.test?.maxDdPct ?? null)}</td>
+              <td className={`${TD_NUM} ${noiseTone(row.test)}`}>
                 {fmtShare(row.test && testGrossProfit > 0 ? row.test.grossProfit / testGrossProfit : null)}
               </td>
             </tr>

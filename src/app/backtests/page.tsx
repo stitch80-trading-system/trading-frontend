@@ -36,7 +36,7 @@ async function Results({ run, config, scope }: { run: RunSummary; config: Strate
         </p>
       ) : (
         <>
-          <PooledSummary rows={rows} />
+          <PooledSummary rows={rows} config={config} scope={scope} />
           <InstrumentTable rows={rows} runId={run.id} />
         </>
       )}
@@ -74,6 +74,9 @@ export default async function BacktestsPage({ searchParams }: { searchParams: Pr
               One configuration across instruments{isShipped(config) ? ' (shipped configuration)' : ''}
             </h2>
             <ConfigForm runId={run.id} config={config} scope={scope} />
+            <p className="text-sm font-medium text-amber-300">
+              Stepping through configurations and keeping the best test figure is choosing on the test window.
+            </p>
           </section>
           <Suspense key={JSON.stringify([run.id, config, scope])} fallback={<Loading />}>
             <Results run={run} config={config} scope={scope} />

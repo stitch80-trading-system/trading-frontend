@@ -67,10 +67,10 @@ export function ControlsBar({
         </div>
       </div>
 
-      <label className="flex flex-col gap-1">
+      <label className="flex min-w-0 max-w-full flex-col gap-1">
         <span className="text-xs uppercase tracking-wide text-slate-500">Symbol</span>
         <select
-          className="rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-sm text-slate-100 disabled:opacity-50"
+          className="max-w-full rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-sm text-slate-100 disabled:opacity-50"
           value={selection.symbol}
           disabled={symbols.length === 0}
           onChange={(event) => onSymbolChange(event.target.value)}

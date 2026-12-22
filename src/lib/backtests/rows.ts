@@ -1,5 +1,13 @@
-import { filterKey, type Scope, type StrategyConfig } from './config';
-import { MIN_TRADES, parseMetrics, pool, type PooledStats, type WindowStats } from './stats';
+import { filterKey, isShipped, type Scope, type StrategyConfig } from './config';
+import {
+  concentrationStatus,
+  MIN_TRADES,
+  parseMetrics,
+  pool,
+  type ConcentrationStatus,
+  type PooledStats,
+  type WindowStats,
+} from './stats';
 
 export interface InstrumentRow {
   symbol: string;
@@ -29,9 +37,11 @@ export interface SelectionRow {
   trainPool: PooledStats | null;
   testPool: PooledStats | null;
   scopeSeriesCount: number;
+  /** Distinct underlyings behind the test pool; null when there is no pool. */
+  testUnderlyings: number | null;
 }
 
-export type StoredSelection = Omit<SelectionRow, 'trainPool' | 'testPool' | 'scopeSeriesCount'>;
+export type StoredSelection = Omit<SelectionRow, 'trainPool' | 'testPool' | 'scopeSeriesCount' | 'testUnderlyings'>;
 
 export interface SelectionCell {
   level: string;
@@ -40,6 +50,7 @@ export interface SelectionCell {
   interval: string;
   family: string;
   clusterId: string;
+  underlying: string;
   capitalEligible: boolean;
   evalWindow: string;
   metrics: unknown;
@@ -155,10 +166,13 @@ export function buildSelectionRows(stored: StoredSelection[], cells: SelectionCe
   }
 
   const rows = stored.map((row): SelectionRow => {
-    if (row.level === 'L5') return { ...row, trainPool: null, testPool: null, scopeSeriesCount: 1 };
+    if (row.level === 'L5') {
+      return { ...row, trainPool: null, testPool: null, scopeSeriesCount: 1, testUnderlyings: null };
+    }
 
     const inRow = (byRow.get(`${row.level}|${row.scopeKey}`) ?? []).map((cell) => ({
       series: seriesKey(cell.symbol, cell.interval),
+      underlying: cell.underlying,
       evalWindow: cell.evalWindow,
       stats: parseMetrics(cell.metrics),
     }));
@@ -170,19 +184,19 @@ export function buildSelectionRows(stored: StoredSelection[], cells: SelectionCe
         )
         .map((c) => c.series),
     );
-    const poolOf = (evalWindow: string) =>
-      pool(
-        inRow.flatMap((c) =>
-          c.evalWindow === evalWindow && c.stats !== null && contributors.has(c.series)
-            ? [{ series: c.series, ...c.stats }]
-            : [],
-        ),
+    const pooledCells = (evalWindow: string) =>
+      inRow.flatMap((c) =>
+        c.evalWindow === evalWindow && c.stats !== null && contributors.has(c.series)
+          ? [{ series: c.series, underlying: c.underlying, ...c.stats }]
+          : [],
       );
+    const testCells = pooledCells('test');
 
     return {
       ...row,
-      trainPool: poolOf('train'),
-      testPool: poolOf('test'),
+      trainPool: pool(pooledCells('train')),
+      testPool: pool(testCells),
+      testUnderlyings: testCells.length === 0 ? null : new Set(testCells.map((c) => c.underlying)).size,
       scopeSeriesCount: new Set(inRow.map((c) => c.series)).size,
     };
   });
@@ -195,6 +209,36 @@ export function reproducesStored(recomputed: PooledStats | null, stored: number 
   const value = recomputed?.profitFactor ?? null;
   if (value === null || stored === null) return value === stored;
   return value.toFixed(3) === stored.toFixed(3);
+}
+
+/**
+ * Concentration of a row's recomputed pool; null when there is nothing to judge
+ * (L5, an empty pool, or a pool that does not reproduce the stored figure).
+ */
+export function selectionConcentration(row: SelectionRow, window: 'train' | 'test'): ConcentrationStatus | null {
+  const pooled = window === 'train' ? row.trainPool : row.testPool;
+  if (pooled === null || !reproducesStored(pooled, row[window].profitFactor)) return null;
+  return concentrationStatus(pooled.topShare, row.scopeSeriesCount);
+}
+
+/** How many selected rows (every level but the unselected L0) breach the guard on train. */
+export function trainBreaches(rows: SelectionRow[]): { breaching: number; selected: number } {
+  const selected = rows.filter((r) => r.level !== 'L0');
+  return {
+    breaching: selected.filter((r) => selectionConcentration(r, 'train') === 'breach').length,
+    selected: selected.length,
+  };
+}
+
+/** What the pooled summary may say about the selection table's L0 row. */
+export function l0Note(
+  config: StrategyConfig,
+  scope: Scope,
+  rows: InstrumentRow[],
+): 'differs' | 'not-comparable' | null {
+  if (!isShipped(config)) return null;
+  if (scope.interval !== 'all' || scope.tier !== 'all' || scope.eligible !== 'yes') return 'not-comparable';
+  return rows.some((r) => (r.train?.trades ?? 0) < MIN_TRADES) ? 'differs' : null;
 }
 
 export function seriesHref(symbol: string, interval: string, runId: number): string {

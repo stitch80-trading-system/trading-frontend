@@ -92,10 +92,7 @@ export interface SeriesSummary {
   interval: string;
   venue: Venue;
   clusterId: string;
-  displayName: string;
   tier: 'A' | 'B' | 'C';
-  mayGateCapital: boolean;
-  barCount: number; // as recorded in the registry, not counted from the klines tables
 }
 
 export interface SeriesResponse {

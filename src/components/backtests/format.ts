@@ -1,3 +1,5 @@
+import { classifyPf, type WindowStats } from '@/lib/backtests/stats';
+
 export const DASH = '—';
 
 export function fmtPf(v: number | null): string {
@@ -26,3 +28,8 @@ export const LINK = 'text-sky-400 underline-offset-2 hover:underline';
 export const SELECT = 'rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-sm text-slate-100';
 export const BUTTON = 'rounded bg-sky-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-sky-500';
 export const FIELD_LABEL = 'text-xs uppercase tracking-wide text-slate-500';
+
+/** Greys the figures beside a PF that is noise; they rest on the same few trades. */
+export function noiseTone(stats: WindowStats | null): string {
+  return classifyPf(stats) === 'noise' ? 'text-slate-500' : '';
+}
