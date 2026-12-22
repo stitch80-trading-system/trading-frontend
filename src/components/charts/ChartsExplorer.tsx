@@ -4,14 +4,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { IChartApi } from 'lightweight-charts';
 import type { CandlesResponse, SeriesResponse, SeriesSummary } from '@/lib/types';
 import { SOURCES, type Source } from '@/lib/sources';
+import { SiteNav } from '@/components/SiteNav';
 import { ControlsBar } from './ControlsBar';
 import { QualityPanel } from './QualityPanel';
 import { SignalLegend } from './SignalLegend';
 import { CandleChart } from './CandleChart';
 import { EmptyState } from './EmptyState';
 import {
-  DEFAULT_INTERVAL,
-  DEFAULT_SYMBOL,
   resolveIntervalForSymbol,
   resolveSelection,
   type Selection,
@@ -29,16 +28,18 @@ const CANDLES_LIMIT = 20000;
 // literal would not be === the previous render's `[]`).
 const EMPTY_SERIES: SeriesSummary[] = [];
 
-// Each fetch result is tagged with the request key it answers (the source,
-// or source+symbol+interval) rather than living in its own "loading"
+// Each candles result is tagged with the request key it answers
+// (source+symbol+interval) rather than living in its own "loading"
 // boolean set at the top of an effect. Loading/error/ready are then derived
 // during render by comparing that tag to the *current* key — e.g. switching
 // source=live away from a symbol that no longer exists can't leave a stale
 // chart on screen, because a result whose key doesn't match the current
 // selection is simply never used, and there's nothing to remember to reset.
+// The series list comes from the registry and doesn't depend on the source, so
+// its result carries no key: it is fetched once.
 type SeriesResult =
-  | { key: Source; status: 'ready'; series: SeriesSummary[] }
-  | { key: Source; status: 'error'; message: string };
+  | { status: 'ready'; series: SeriesSummary[] }
+  | { status: 'error'; message: string };
 
 type CandlesResult =
   | { key: string; status: 'ready'; data: CandlesResponse }
@@ -61,9 +62,9 @@ function ErrorBanner({ message }: { message: string }) {
   );
 }
 
-export function ChartsExplorer() {
+export function ChartsExplorer({ initialSelection }: { initialSelection: Selection }) {
   const [source, setSource] = useState<Source>('backtest');
-  const [selection, setSelection] = useState<Selection>({ symbol: DEFAULT_SYMBOL, interval: DEFAULT_INTERVAL });
+  const [selection, setSelection] = useState<Selection>(initialSelection);
 
   const [seriesResult, setSeriesResult] = useState<SeriesResult | null>(null);
   const [candlesResult, setCandlesResult] = useState<CandlesResult | null>(null);
@@ -76,33 +77,33 @@ export function ChartsExplorer() {
   // series fits again.
   const userControlledRangeRef = useRef<boolean>(false);
 
-  // Fetch the (symbol, interval) catalog whenever the source changes, then
-  // re-resolve the current selection against it.
+  // Fetch the (symbol, interval) catalog once, then resolve the initial
+  // selection against it.
   useEffect(() => {
     let cancelled = false;
 
-    fetch(`/api/series?source=${source}`)
+    fetch('/api/series')
       .then((res) => {
         if (!res.ok) throw new Error(`GET /api/series failed: ${res.status}`);
         return res.json() as Promise<SeriesResponse>;
       })
       .then((body) => {
         if (cancelled) return;
-        setSeriesResult({ key: source, status: 'ready', series: body.series });
+        setSeriesResult({ status: 'ready', series: body.series });
         setSelection((prev) => resolveSelection(body.series, prev));
       })
       .catch((err: unknown) => {
-        if (!cancelled) setSeriesResult({ key: source, status: 'error', message: errorMessage(err) });
+        if (!cancelled) setSeriesResult({ status: 'error', message: errorMessage(err) });
       });
 
     return () => {
       cancelled = true;
     };
-  }, [source]);
+  }, []);
 
   // Fetch candles for the resolved selection. Skipped entirely when there is
-  // nothing valid to select (empty series list — e.g. source=live with no
-  // realtime producer running).
+  // nothing valid to select (empty series list — the registry has no enabled
+  // series).
   useEffect(() => {
     if (!selection.symbol || !selection.interval) {
       return;
@@ -137,14 +138,13 @@ export function ChartsExplorer() {
     };
   }, [source, selection.symbol, selection.interval]);
 
-  // Only trust a fetch result when it answers the *current* request — a
+  const seriesList = seriesResult?.status === 'ready' ? seriesResult.series : EMPTY_SERIES;
+  const seriesError = seriesResult?.status === 'error' ? seriesResult.message : null;
+  const seriesLoading = seriesResult === null;
+
+  // Only trust a candles result when it answers the *current* request — a
   // result for a source or selection we've since moved away from is treated
   // as "not there yet" rather than rendered stale.
-  const seriesForSource = seriesResult && seriesResult.key === source ? seriesResult : null;
-  const seriesList = seriesForSource?.status === 'ready' ? seriesForSource.series : EMPTY_SERIES;
-  const seriesError = seriesForSource?.status === 'error' ? seriesForSource.message : null;
-  const seriesLoading = seriesForSource === null;
-
   const currentKey = selectionKey(source, selection);
   const candlesForSelection = candlesResult && candlesResult.key === currentKey ? candlesResult : null;
   const candles = candlesForSelection?.status === 'ready' ? candlesForSelection.data : null;
@@ -173,7 +173,10 @@ export function ChartsExplorer() {
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[#0a0e14] text-slate-100">
       <header className="border-b border-slate-800 px-6 py-4">
-        <h1 className="text-lg font-semibold tracking-tight">Trading Chart Viewer</h1>
+        <div className="flex items-center justify-between gap-4">
+          <h1 className="text-lg font-semibold tracking-tight">Trading Chart Viewer</h1>
+          <SiteNav active="charts" />
+        </div>
         <p className="text-sm text-slate-400">
           Backtest &amp; live candles, EMA ribbon, ADX and data-quality gap inspection.
         </p>
@@ -183,13 +186,11 @@ export function ChartsExplorer() {
         source={source}
         onSourceChange={setSource}
         seriesList={seriesList}
-        seriesLoading={seriesLoading}
         selection={selection}
         onSymbolChange={handleSymbolChange}
         onIntervalChange={handleIntervalChange}
         currentSeries={currentSeries}
-        hasAdx={candles ? candles.hasAdx : null}
-        dataSource={candles ? candles.dataSource : null}
+        candles={candles}
       />
 
       <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6 py-3">
@@ -197,12 +198,7 @@ export function ChartsExplorer() {
         {!seriesError && seriesLoading && <p className="text-sm text-slate-400">Loading series…</p>}
 
         {noSeries && (
-          <EmptyState
-            source={source}
-            tableName={SOURCES[source]}
-            symbol={selection.symbol}
-            interval={selection.interval}
-          />
+          <p className="text-sm text-slate-400">The instrument registry has no enabled series.</p>
         )}
 
         {!noSeries && !seriesLoading && !seriesError && (

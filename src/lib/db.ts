@@ -21,7 +21,9 @@ function createPool(): pg.Pool {
       'DATABASE_URL is not set. Copy .env.example to .env.local and fill in the real password.'
     );
   }
-  return new pg.Pool({ connectionString });
+  // JIT off: it was 12.8 s of a 13.3 s query. statement_timeout because this
+  // database has crashed on heavy queries, so a runaway one gets cancelled.
+  return new pg.Pool({ connectionString, options: '-c statement_timeout=5000 -c jit=off' });
 }
 
 /**

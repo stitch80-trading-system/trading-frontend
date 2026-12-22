@@ -6,10 +6,25 @@ import {
   resolveIntervalForSymbol,
   resolveSelection,
   symbolHasProxyData,
+  symbolOptionLabel,
 } from './utils';
 
-function series(symbol: string, interval: string, dataSource: SeriesSummary['dataSource'] = 'venue'): SeriesSummary {
-  return { symbol, interval, barCount: 1, firstTime: 0, lastTime: 1, hasAdx: false, dataSource };
+function series(
+  symbol: string,
+  interval: string,
+  venue: SeriesSummary['venue'] = 'binance',
+  clusterId = 'crypto-complex'
+): SeriesSummary {
+  return {
+    symbol,
+    interval,
+    venue,
+    clusterId,
+    displayName: symbol,
+    tier: venue === 'yahoo' ? 'B' : 'A',
+    mayGateCapital: venue !== 'yahoo',
+    barCount: 1,
+  };
 }
 
 describe('resolveSelection', () => {
@@ -73,22 +88,38 @@ describe('resolveIntervalForSymbol', () => {
 });
 
 describe('symbolHasProxyData', () => {
-  it('is false when every entry for the symbol is venue', () => {
-    const list = [series('BTCUSDT', '4h'), series('BTCUSDT', '1d')];
+  it('is false when every entry for the symbol is on a real venue', () => {
+    const list = [series('BTCUSDT', '4h'), series('XYZ:GOLD', '1d', 'hyperliquid')];
     expect(symbolHasProxyData(list, 'BTCUSDT')).toBe(false);
+    expect(symbolHasProxyData(list, 'XYZ:GOLD')).toBe(false);
   });
 
-  it('is true when any entry for the symbol is proxy', () => {
-    const list = [series('GOLD', '1d', 'proxy')];
+  it('is true when any entry for the symbol is yahoo', () => {
+    const list = [series('GOLD', '1d', 'yahoo')];
     expect(symbolHasProxyData(list, 'GOLD')).toBe(true);
   });
 
   it('does not flag a different symbol that happens to be proxy', () => {
-    const list = [series('GOLD', '1d', 'proxy'), series('XAUUSDT', '1d', 'venue')];
+    const list = [series('GOLD', '1d', 'yahoo'), series('XAUUSDT', '1d')];
     expect(symbolHasProxyData(list, 'XAUUSDT')).toBe(false);
   });
 
   it('is false for a symbol not present in the list', () => {
     expect(symbolHasProxyData([], 'GOLD')).toBe(false);
+  });
+});
+
+describe('symbolOptionLabel', () => {
+  it('names the venue and cluster', () => {
+    expect(symbolOptionLabel([series('BTCUSDT', '4h')], 'BTCUSDT')).toBe('BTCUSDT · binance · crypto-complex');
+  });
+
+  it('marks a yahoo series as a proxy', () => {
+    const list = [series('AAPL', '1d', 'yahoo', 'standalone:AAPL')];
+    expect(symbolOptionLabel(list, 'AAPL')).toBe('AAPL · yahoo (proxy) · standalone:AAPL');
+  });
+
+  it('returns the bare symbol when it is unknown', () => {
+    expect(symbolOptionLabel([], 'GOLD')).toBe('GOLD');
   });
 });

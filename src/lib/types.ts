@@ -80,18 +80,22 @@ export interface Quality {
  * not folded into `'venue'`, mirroring the engine, where absent provenance
  * also maps to `"unknown"` rather than defaulting to `"venue"`. `'mixed'`
  * means more than one of these values was present across the rows a
- * summary or response covers.
+ * response covers.
  */
 export type DataSource = 'venue' | 'proxy' | 'unknown' | 'mixed';
 
+export type Venue = 'binance' | 'hyperliquid' | 'yahoo';
+
+/** One enabled (symbol, interval) from the instrument registry (active_universe). */
 export interface SeriesSummary {
   symbol: string;
   interval: string;
-  barCount: number;
-  firstTime: number; // epoch seconds
-  lastTime: number; // epoch seconds
-  hasAdx: boolean;
-  dataSource: DataSource;
+  venue: Venue;
+  clusterId: string;
+  displayName: string;
+  tier: 'A' | 'B' | 'C';
+  mayGateCapital: boolean;
+  barCount: number; // as recorded in the registry, not counted from the klines tables
 }
 
 export interface SeriesResponse {
