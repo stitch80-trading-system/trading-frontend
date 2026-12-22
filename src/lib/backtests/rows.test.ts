@@ -95,7 +95,7 @@ describe('buildSelectionRows', () => {
     test: { trades: 5, profitFactor: 0.5, series: 1 },
     gap: 1.5,
     candidates: 10,
-    testPfAtLeastGate: false,
+    overridesVerified: false,
   });
 
   const series = (symbol: string, train: unknown, test: unknown, capitalEligible = true): SelectionCell[] =>

@@ -69,7 +69,10 @@ function Notes({ rows }: { rows: SelectionRow[] }) {
           same configuration over all {shipped.scopeSeriesCount} therefore differs.
         </li>
       )}
-      <li>&quot;Test PF ≥ {GATE_PROFIT_FACTOR}&quot; has no trade-count condition, so read it with the test n.</li>
+      <li>
+        &quot;Verified&quot; means test PF ≥ {GATE_PROFIT_FACTOR} on at least {MIN_TRADES} test trades, where an underlying
+        listed on several venues counts only its busiest listing.
+      </li>
       <li>
         &quot;Qualifying train cells&quot; counts the configuration × series cells that passed the training guards, not
         the configurations tried.
@@ -100,7 +103,7 @@ export function SelectionTable({ rows, runId }: { rows: SelectionRow[]; runId: n
                   'Test PF',
                   'Test top series',
                   'Series train / test',
-                  `Test PF ≥ ${GATE_PROFIT_FACTOR}`,
+                  'Verified',
                   'Qualifying train cells',
                 ].map((label) => (
                   <th key={label} scope="col" className={TH}>
@@ -156,7 +159,7 @@ export function SelectionTable({ rows, runId }: { rows: SelectionRow[]; runId: n
                         <span className={SUB}>{row.testUnderlyings} {row.testUnderlyings === 1 ? 'underlying' : 'underlyings'}</span>
                       )}
                     </td>
-                    <td className={TD}>{row.testPfAtLeastGate ? 'yes' : 'no'}</td>
+                    <td className={TD}>{row.overridesVerified ? 'yes' : 'no'}</td>
                     <td className={TD}>{row.level === 'L0' ? DASH : row.candidates.toLocaleString('en-US')}</td>
                   </tr>
                 );
