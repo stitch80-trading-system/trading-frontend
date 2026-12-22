@@ -6,7 +6,6 @@ import {
   STOP_STRATEGIES,
   VARIANTS,
   filterKey,
-  firstParam,
   isShipped,
   parseConfig,
   parseRunId,
@@ -23,14 +22,6 @@ describe('constants', () => {
     expect(ENTRY_TOGGLES).toContain('E,M,R');
     expect(ENTRY_TOGGLES).toContain('E,M,R,V');
     expect(ENTRY_TOGGLES).toContain('V');
-  });
-});
-
-describe('firstParam', () => {
-  it('takes the first of a repeated param', () => {
-    expect(firstParam(['a', 'b'])).toBe('a');
-    expect(firstParam('a')).toBe('a');
-    expect(firstParam(undefined)).toBeUndefined();
   });
 });
 

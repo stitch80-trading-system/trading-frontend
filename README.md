@@ -58,7 +58,8 @@ npx vitest run
 Covers `src/lib/gaps.ts` (`detectGaps`, `findFlatBars`), `src/lib/intervals.ts`
 (`intervalToSeconds`), `src/lib/sources.ts` (`isValidSource` — in particular
 that it keeps rejecting prototype-chain property names like `__proto__`) and
-`src/components/charts/utils.ts` (`resolveSelection`, `resolveIntervalForSymbol`).
+`src/components/charts/utils.ts` (`resolveSelection`, `resolveIntervalForSymbol`)
+and `src/lib/params.ts`.
 `src/lib/backtests/` covers parameter parsing, the reading rules (PF
 classification and ordering, pooling, concentration), train/test row merging,
 selection scope matching and pool rebuilding, and link building. There are no
@@ -66,7 +67,8 @@ database or component tests.
 
 ## Chart viewer (`/charts`)
 
-`/charts?symbol=BTCUSDT&interval=4h` opens a given series. Pick a **source**
+`/charts?symbol=BTCUSDT&interval=4h` opens a given series; if the registry does
+not list the pair, the page says so and shows another. Pick a **source**
 (Backtest / Live), **symbol** and **interval**; the page
 fetches the whole series (up to the API's 20,000-bar cap — every series in
 this database today is well under that) and renders it in one view rather
@@ -139,7 +141,8 @@ the URL.
   default the shipped one over capital-eligible series) with a pooled summary,
   and what selection picked, with concentration computed on read.
 - `/backtests/[symbol]/[interval]` (`run`, `variant`): every configuration for
-  one series, signal-type attribution for the shipped configuration, and a link
+  one series, signal-type attribution for the chosen exit variant with the shipped stop,
+  filter and entry settings (the shipped configuration only at V1-SL), and a link
   to the chart.
 
 Unrecognised values fall back to the defaults; a malformed or unknown `run`, or
@@ -160,8 +163,12 @@ aggregates only.
 
 - The test window is the result; train is dimmed. The full window contains
   train and is used only for signal-type attribution.
-- Fewer than 20 trades is `noise`: greyed, tagged and ranked below every result
-  with 20 or more.
+- Fewer than 20 trades is `noise`: greyed (with the figures beside it) and
+  tagged. In the ranked tables it sits below every result with 20 or more,
+  ordered by trade count and never by PF. The selection table is ordered by
+  level and attribution by signal type.
+- A test PF of 1.5 or more is highlighted only with 20 or more trades and, for a
+  pool of several series, only when it passes concentration.
 - A pooled profit factor names its top series, its share of gross profit and
   the PF without it; a share above 0.20 is a breach (`n/a` below 5 series).
 - `no trades` and `no losses` are spelled out, never left blank.
@@ -189,8 +196,7 @@ klines tables, so a series with candles but no registry row is not listed.
 {
   "series": [
     { "symbol": "BTCUSDT", "interval": "4h", "venue": "binance",
-      "clusterId": "crypto-complex", "displayName": "Bitcoin", "tier": "A",
-      "mayGateCapital": true, "barCount": 5869 }
+      "clusterId": "crypto-complex", "tier": "A" }
   ]
 }
 ```

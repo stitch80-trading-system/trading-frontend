@@ -59,10 +59,7 @@ interface SeriesSummaryRow {
   interval: string;
   venue: SeriesSummary['venue'];
   cluster_id: string;
-  display_name: string;
   tier: SeriesSummary['tier'];
-  may_gate_capital: boolean;
-  bar_count: number;
 }
 
 /**
@@ -73,8 +70,7 @@ interface SeriesSummaryRow {
 export async function fetchSeriesSummary(): Promise<SeriesSummary[]> {
   const { rows } = await getPool().query<SeriesSummaryRow>(`
     SELECT
-      storage_symbol, "interval", venue, cluster_id, display_name, tier,
-      may_gate_capital, bar_count
+      storage_symbol, "interval", venue, cluster_id, tier
     FROM active_universe
     WHERE enabled
     ORDER BY storage_symbol, "interval"
@@ -85,10 +81,7 @@ export async function fetchSeriesSummary(): Promise<SeriesSummary[]> {
     interval: row.interval,
     venue: row.venue,
     clusterId: row.cluster_id,
-    displayName: row.display_name,
     tier: row.tier,
-    mayGateCapital: row.may_gate_capital,
-    barCount: row.bar_count,
   }));
 }
 

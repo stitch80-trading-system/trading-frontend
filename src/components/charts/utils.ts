@@ -85,6 +85,19 @@ export function resolveSelection(series: SeriesSummary[], current: Selection): S
 }
 
 /**
+ * The part of the URL's request that the registry could not honour, as
+ * "FOO 1d", or null when `shown` is what was asked for. A param the URL didn't
+ * carry can't be missed.
+ */
+export function unmetRequest(requested: Partial<Selection>, shown: Selection): string | null {
+  const given = [requested.symbol, requested.interval].filter((part) => part !== undefined);
+  const met =
+    (requested.symbol === undefined || requested.symbol === shown.symbol) &&
+    (requested.interval === undefined || requested.interval === shown.interval);
+  return met ? null : given.join(' ');
+}
+
+/**
  * Picks a valid interval for `symbol`: keeps `currentInterval` if it exists
  * for that symbol, otherwise prefers the default interval, otherwise falls
  * back to the first one available. Used both when the symbol select changes

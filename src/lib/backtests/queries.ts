@@ -116,7 +116,7 @@ export async function fetchSelection(run: RunSummary): Promise<SelectionRow[]> {
     pool.query<SelectionCell>(
       `SELECT c.granularity_level AS level, c.scope_key AS "scopeKey", l.storage_symbol AS symbol,
          um."interval" AS "interval", i.family, i.cluster_id AS "clusterId",
-         r.capital_eligible AS "capitalEligible", r.eval_window AS "evalWindow", r.metrics
+         i.underlying, r.capital_eligible AS "capitalEligible", r.eval_window AS "evalWindow", r.metrics
        FROM instrument_best_config c
        JOIN universe_member um ON um.version_id = ${UNIVERSE_VERSION}
        JOIN listing l ON l.id = um.listing_id

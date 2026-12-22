@@ -1,3 +1,5 @@
+import { firstParam } from '../params';
+
 export interface StrategyConfig {
   variant: string;
   stopStrategy: string;
@@ -41,10 +43,6 @@ export const ENTRY_TOGGLES: readonly string[] = [
 ];
 
 export type RawParams = Record<string, string | string[] | undefined>;
-
-export function firstParam(v: string | string[] | undefined): string | undefined {
-  return Array.isArray(v) ? v[0] : v;
-}
 
 export function filterKey(c: Pick<StrategyConfig, 'filterMode' | 'filterThreshold'>): string {
   return c.filterThreshold === null ? c.filterMode : `${c.filterMode}-${c.filterThreshold}`;

@@ -13,6 +13,7 @@ import { EmptyState } from './EmptyState';
 import {
   resolveIntervalForSymbol,
   resolveSelection,
+  unmetRequest,
   type Selection,
 } from './utils';
 
@@ -62,7 +63,16 @@ function ErrorBanner({ message }: { message: string }) {
   );
 }
 
-export function ChartsExplorer({ initialSelection }: { initialSelection: Selection }) {
+export function ChartsExplorer({
+  initialSelection,
+  requested,
+}: {
+  initialSelection: Selection;
+  /** What the URL actually carried, before defaults. */
+  requested: Partial<Selection>;
+}) {
+  // Once the user picks a series, what the URL asked for stops mattering.
+  const [picked, setPicked] = useState(false);
   const [source, setSource] = useState<Source>('backtest');
   const [selection, setSelection] = useState<Selection>(initialSelection);
 
@@ -157,6 +167,7 @@ export function ChartsExplorer({ initialSelection }: { initialSelection: Selecti
   );
 
   function handleSymbolChange(nextSymbol: string) {
+    setPicked(true);
     setSelection((prev) => ({
       symbol: nextSymbol,
       interval: resolveIntervalForSymbol(seriesList, nextSymbol, prev.interval),
@@ -164,10 +175,12 @@ export function ChartsExplorer({ initialSelection }: { initialSelection: Selecti
   }
 
   function handleIntervalChange(nextInterval: string) {
+    setPicked(true);
     setSelection((prev) => ({ ...prev, interval: nextInterval }));
   }
 
   const noSeries = !seriesLoading && !seriesError && seriesList.length === 0;
+  const unmet = !picked && seriesList.length > 0 ? unmetRequest(requested, selection) : null;
   const emptyCandles = candles !== null && candles.barCount === 0;
 
   return (
@@ -196,6 +209,12 @@ export function ChartsExplorer({ initialSelection }: { initialSelection: Selecti
       <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6 py-3">
         {seriesError && <ErrorBanner message={seriesError} />}
         {!seriesError && seriesLoading && <p className="text-sm text-slate-400">Loading series…</p>}
+
+        {unmet && (
+          <p role="status" className="text-sm text-amber-300">
+            {unmet} is not in the registry. Showing {selection.symbol} {selection.interval}.
+          </p>
+        )}
 
         {noSeries && (
           <p className="text-sm text-slate-400">The instrument registry has no enabled series.</p>

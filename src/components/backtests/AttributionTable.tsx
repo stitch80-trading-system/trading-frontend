@@ -1,5 +1,5 @@
 import type { AttributionRow } from '@/lib/backtests/queries';
-import { fmtPct, ROW_HEADER, TABLE, TD_NUM, TH, TH_NUM } from './format';
+import { fmtPct, noiseTone, ROW_HEADER, TABLE, TD_NUM, TH, TH_NUM } from './format';
 import { PfCell } from './PfCell';
 
 export function AttributionTable({ rows, configLabel }: { rows: AttributionRow[]; configLabel: string }) {
@@ -14,6 +14,7 @@ export function AttributionTable({ rows, configLabel }: { rows: AttributionRow[]
       ) : (
         <div className="overflow-x-auto rounded border border-slate-800">
           <table className={TABLE}>
+            <caption className="sr-only">Full-window results by signal type</caption>
             <thead>
               <tr>
                 <th scope="col" className={TH}>
@@ -34,9 +35,9 @@ export function AttributionTable({ rows, configLabel }: { rows: AttributionRow[]
                   </th>
                   {/* 'train' styling: in-sample figures are dimmed and never highlighted. */}
                   <PfCell stats={row.stats} column="train" />
-                  <td className={TD_NUM}>{fmtPct(row.stats?.returnPct ?? null)}</td>
-                  <td className={TD_NUM}>{fmtPct(row.stats?.maxDdPct ?? null)}</td>
-                  <td className={TD_NUM}>{fmtPct(row.stats?.winRate ?? null)}</td>
+                  <td className={`${TD_NUM} ${noiseTone(row.stats)}`}>{fmtPct(row.stats?.returnPct ?? null)}</td>
+                  <td className={`${TD_NUM} ${noiseTone(row.stats)}`}>{fmtPct(row.stats?.maxDdPct ?? null)}</td>
+                  <td className={`${TD_NUM} ${noiseTone(row.stats)}`}>{fmtPct(row.stats?.winRate ?? null)}</td>
                 </tr>
               ))}
             </tbody>

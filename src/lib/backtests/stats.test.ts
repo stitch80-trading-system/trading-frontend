@@ -3,6 +3,7 @@ import {
   classifyPf,
   compareByTest,
   concentrationStatus,
+  highlightsGate,
   parseMetrics,
   pool,
   type Contribution,
@@ -72,17 +73,38 @@ describe('compareByTest', () => {
     ).toEqual(['solid', 'thin']);
   });
 
-  it('orders groups, then PF with no-losses last, then key', () => {
+  it('orders usable rows by PF with no-losses last, then noise by trade count, then no trades', () => {
     expect(
       sorted([
         { key: 'none', test: null },
-        { key: 'noise', test: stats(5, 9) },
+        { key: 'luckyNoise', test: stats(13, 71.25) },
+        { key: 'noiseB', test: stats(19, 0.2) },
+        { key: 'noiseA', test: stats(19, null) },
         { key: 'noLoss', test: stats(25, null) },
         { key: 'b', test: stats(25, 2) },
         { key: 'a', test: stats(25, 2) },
         { key: 'best', test: stats(25, 3) },
       ]),
-    ).toEqual(['best', 'a', 'b', 'noLoss', 'noise', 'none']);
+    ).toEqual(['best', 'a', 'b', 'noLoss', 'noiseA', 'noiseB', 'luckyNoise', 'none']);
+  });
+});
+
+describe('highlightsGate', () => {
+  it('never highlights a pool that breaches or is too small to judge', () => {
+    expect(highlightsGate(stats(200, 1.59), { seriesCount: 33, status: 'breach' })).toBe(false);
+    expect(highlightsGate(stats(27, 4.47), { seriesCount: 2, status: 'not_applicable' })).toBe(false);
+  });
+
+  it('highlights a passing pool', () => {
+    expect(highlightsGate(stats(200, 1.6), { seriesCount: 33, status: 'pass' })).toBe(true);
+  });
+
+  it('applies the single-series rule to one series', () => {
+    expect(highlightsGate(stats(20, 1.6))).toBe(true);
+    expect(highlightsGate(stats(20, 1.6), { seriesCount: 1, status: 'not_applicable' })).toBe(true);
+    expect(highlightsGate(stats(19, 1.6))).toBe(false);
+    expect(highlightsGate(stats(20, 1.49))).toBe(false);
+    expect(highlightsGate(null)).toBe(false);
   });
 });
 

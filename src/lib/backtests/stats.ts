@@ -43,15 +43,28 @@ export function classifyPf(s: WindowStats | null): PfKind {
   return s.profitFactor === null ? 'no-losses' : 'usable';
 }
 
+function byKey(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 const PF_RANK: Record<PfKind, number> = { usable: 0, 'no-losses': 0, noise: 1, 'no-trades': 2 };
 
-/** Best first: trustworthy sample sizes before noise, then PF descending, then key. */
+/**
+ * Best first: usable results by PF descending, then noise by trade count, then no
+ * trades; ties by key. PF never orders noise, which would rank small-sample luck.
+ */
 export function compareByTest(
   a: { key: string; test: WindowStats | null },
   b: { key: string; test: WindowStats | null },
 ): number {
   const rank = PF_RANK[classifyPf(a.test)] - PF_RANK[classifyPf(b.test)];
   if (rank !== 0) return rank;
+
+  if (classifyPf(a.test) === 'noise') {
+    const trades = b.test!.trades - a.test!.trades;
+    if (trades !== 0) return trades;
+    return byKey(a.key, b.key);
+  }
 
   const pfA = a.test?.profitFactor ?? null;
   const pfB = b.test?.profitFactor ?? null;
@@ -60,7 +73,7 @@ export function compareByTest(
     if (pfB === null) return -1;
     return pfB - pfA;
   }
-  return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+  return byKey(a.key, b.key);
 }
 
 export interface Contribution {
@@ -146,4 +159,16 @@ const MIN_SERIES_FOR_SHARE = Math.ceil((1 / MAX_SERIES_GROSS_PROFIT_SHARE) * (1 
 export function concentrationStatus(share: number | null, scopeSeriesCount: number): ConcentrationStatus {
   if (scopeSeriesCount < MIN_SERIES_FOR_SHARE) return 'not_applicable';
   return share === null || share <= MAX_SERIES_GROSS_PROFIT_SHARE ? 'pass' : 'breach';
+}
+
+/**
+ * Whether a PF may be shown as clearing the gate. A pool of several series must
+ * also pass concentration: one series could be carrying it.
+ */
+export function highlightsGate(
+  s: WindowStats | null,
+  pooled?: { seriesCount: number; status: ConcentrationStatus },
+): boolean {
+  if (classifyPf(s) !== 'usable' || s!.profitFactor! < GATE_PROFIT_FACTOR) return false;
+  return !pooled || pooled.seriesCount <= 1 || pooled.status === 'pass';
 }

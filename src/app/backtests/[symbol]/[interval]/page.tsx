@@ -10,6 +10,7 @@ import { ReadingRules } from '@/components/backtests/ReadingRules';
 import { SeriesConfigTable } from '@/components/backtests/SeriesConfigTable';
 import {
   filterKey,
+  isShipped,
   parseConfig,
   parseRunId,
   SHIPPED_CONFIG,
@@ -43,10 +44,14 @@ async function Results({
 
   return (
     <>
-      <SeriesConfigTable rows={configs} />
+      <SeriesConfigTable rows={configs} variant={variant} />
       <AttributionTable
         rows={attribution}
-        configLabel={`shipped configuration (${config.variant}, ${config.stopStrategy}, ${filterKey(config)}, ${config.entryToggles})`}
+        configLabel={
+          isShipped(config)
+            ? `shipped configuration (${config.variant}, ${config.stopStrategy}, ${filterKey(config)}, ${config.entryToggles})`
+            : `${config.variant} exits with the shipped stop, filter and entry settings`
+        }
       />
     </>
   );

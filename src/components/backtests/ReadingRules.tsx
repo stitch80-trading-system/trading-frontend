@@ -10,8 +10,13 @@ export function ReadingRules() {
           so it is used only to attribute results to signal types.
         </li>
         <li>
-          Fewer than {MIN_TRADES} trades is noise: it is greyed, tagged and ranked below every result with {MIN_TRADES} or
-          more. A test PF of {GATE_PROFIT_FACTOR} or more is highlighted only above that count.
+          Fewer than {MIN_TRADES} trades is noise: it is greyed and tagged. In the ranked tables (instruments, and
+          configurations on a series) it sits below every result with {MIN_TRADES} or more, ordered by trade count and
+          never by PF. The selection table is ordered by level and signal types by name.
+        </li>
+        <li>
+          A test PF of {GATE_PROFIT_FACTOR} or more is highlighted only with {MIN_TRADES} or more trades and, for a pool
+          of several series, only when it passes concentration.
         </li>
         <li>
           A pooled PF names its top series. Concentration is a breach when one series holds more than{' '}

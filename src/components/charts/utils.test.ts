@@ -7,6 +7,7 @@ import {
   resolveSelection,
   symbolHasProxyData,
   symbolOptionLabel,
+  unmetRequest,
 } from './utils';
 
 function series(
@@ -20,10 +21,7 @@ function series(
     interval,
     venue,
     clusterId,
-    displayName: symbol,
     tier: venue === 'yahoo' ? 'B' : 'A',
-    mayGateCapital: venue !== 'yahoo',
-    barCount: 1,
   };
 }
 
@@ -121,5 +119,21 @@ describe('symbolOptionLabel', () => {
 
   it('returns the bare symbol when it is unknown', () => {
     expect(symbolOptionLabel([], 'GOLD')).toBe('GOLD');
+  });
+});
+
+describe('unmetRequest', () => {
+  const shown = { symbol: 'BTCUSDT', interval: '4h' };
+
+  it('is null when nothing was asked for or the request was honoured', () => {
+    expect(unmetRequest({}, shown)).toBeNull();
+    expect(unmetRequest({ symbol: 'BTCUSDT' }, shown)).toBeNull();
+    expect(unmetRequest(shown, shown)).toBeNull();
+  });
+
+  it('names what the URL asked for', () => {
+    expect(unmetRequest({ symbol: 'FOO', interval: '1d' }, shown)).toBe('FOO 1d');
+    expect(unmetRequest({ symbol: 'BTCUSDT', interval: '1h' }, shown)).toBe('BTCUSDT 1h');
+    expect(unmetRequest({ symbol: 'FOO' }, shown)).toBe('FOO');
   });
 });

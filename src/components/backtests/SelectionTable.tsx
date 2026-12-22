@@ -1,9 +1,15 @@
 import Link from 'next/link';
 import { filterKey } from '@/lib/backtests/config';
-import { concentrationStatus, GATE_PROFIT_FACTOR, MIN_TRADES } from '@/lib/backtests/stats';
-import { reproducesStored, seriesHref, splitSeriesKey, type SelectionRow } from '@/lib/backtests/rows';
+import { GATE_PROFIT_FACTOR, MIN_TRADES } from '@/lib/backtests/stats';
+import {
+  selectionConcentration,
+  seriesHref,
+  splitSeriesKey,
+  trainBreaches,
+  type SelectionRow,
+} from '@/lib/backtests/rows';
 import { ConcentrationBadge } from './ConcentrationBadge';
-import { DASH, fmtPf, fmtShare, LINK, ROW_HEADER, TABLE, TABLE_WRAPPER, TD, TD_NUM, TH, TH_NUM } from './format';
+import { DASH, fmtShare, LINK } from './format';
 import { PfCell } from './PfCell';
 
 const LEVELS: Record<string, string> = {
@@ -15,71 +21,103 @@ const LEVELS: Record<string, string> = {
   L5: 'per series',
 };
 
-function Concentration({ row }: { row: SelectionRow }) {
-  if (row.level === 'L5') return <>single series</>;
-  if (!reproducesStored(row.testPool, row.test.profitFactor)) return <>not reproducible</>;
+// Tighter than the shared cell styles, and free to wrap: this table has to fit 1440 px.
+const TABLE = 'w-full border-collapse text-xs tabular-nums';
+const TH =
+  'sticky top-0 z-10 border-b border-slate-700 bg-slate-900 px-2 py-2 text-left align-bottom font-medium uppercase tracking-wide text-slate-400';
+const TD = 'border-b border-slate-800/70 px-2 py-1.5 text-left align-top';
+const SUB = 'block text-slate-500';
 
-  const pooled = row.testPool;
-  if (pooled === null) return <>no trades</>;
+/** The series that holds most of a pool's gross profit, and what is left without it. */
+function TopSeries({ row, window }: { row: SelectionRow; window: 'train' | 'test' }) {
+  if (row.level === 'L5') return <>single series</>;
+
+  const pooled = window === 'train' ? row.trainPool : row.testPool;
+  const status = selectionConcentration(row, window);
+  if (pooled === null && row[window].profitFactor === null) return <>no trades</>;
+  if (pooled === null || status === null) return <>not reproducible</>;
 
   const exTop = pooled.seriesCount < 2 ? DASH : (pooled.exTopProfitFactor?.toFixed(2) ?? 'no losses');
   return (
     <>
-      <ConcentrationBadge status={concentrationStatus(pooled.topShare, row.scopeSeriesCount)} />{' '}
-      {pooled.topSeries ?? DASH} {fmtShare(pooled.topShare)}, PF without it {exTop}
+      <span className="block whitespace-nowrap">
+        <ConcentrationBadge status={status} /> {fmtShare(pooled.topShare)} {pooled.topSeries ?? DASH}
+      </span>
+      <span className={SUB}>PF without it {exTop}</span>
     </>
   );
 }
 
-export function SelectionTable({ rows, runId }: { rows: SelectionRow[]; runId: number }) {
+function Notes({ rows }: { rows: SelectionRow[] }) {
   const shipped = rows.find((r) => r.level === 'L0');
+  const { breaching, selected } = trainBreaches(rows);
 
+  return (
+    <ul className="list-disc pl-5 text-sm text-slate-400">
+      <li>Concentration is computed on read, for the train and the test pool.</li>
+      {breaching > 0 && (
+        <li>
+          The concentration guard acts on the train window. {breaching} of the {selected} selected rows{' '}
+          {breaching === 1 ? 'breaches' : 'breach'} it there, so selection with the guard on would not have picked{' '}
+          {breaching === 1 ? 'it' : 'them'}.
+        </li>
+      )}
+      {shipped?.trainPool && shipped.trainPool.seriesCount < shipped.scopeSeriesCount && (
+        <li>
+          L0 is the shipped configuration pooled over the {shipped.trainPool.seriesCount} series with at least{' '}
+          {MIN_TRADES} train trades, out of {shipped.scopeSeriesCount} capital-eligible series. A pooled summary of the
+          same configuration over all {shipped.scopeSeriesCount} therefore differs.
+        </li>
+      )}
+      <li>&quot;Test PF ≥ {GATE_PROFIT_FACTOR}&quot; has no trade-count condition, so read it with the test n.</li>
+      <li>
+        &quot;Qualifying train cells&quot; counts the configuration × series cells that passed the training guards, not
+        the configurations tried.
+      </li>
+    </ul>
+  );
+}
+
+export function SelectionTable({ rows, runId }: { rows: SelectionRow[]; runId: number }) {
   return (
     <section className="flex flex-col gap-2">
       <h2 className="text-base font-semibold">What selection picked</h2>
-      <ul className="list-disc pl-5 text-sm text-slate-400">
-        <li>These rows predate the concentration guard. Concentration is computed on read, on the test window.</li>
-        {shipped?.trainPool && (
-          <li>
-            L0 is the shipped configuration pooled over the {shipped.trainPool.seriesCount} series with at least{' '}
-            {MIN_TRADES} train trades, out of {shipped.scopeSeriesCount} capital-eligible series. A pooled summary of the
-            same configuration over all {shipped.scopeSeriesCount} therefore differs.
-          </li>
-        )}
-        <li>&quot;Test PF ≥ {GATE_PROFIT_FACTOR}&quot; has no trade-count condition, so read it with the test n.</li>
-      </ul>
+      <Notes rows={rows} />
       {rows.length === 0 ? (
         <p className="text-sm text-slate-400">Selection has not been run for this backtest run.</p>
       ) : (
-        <div className={TABLE_WRAPPER}>
+        <div className="max-h-[70vh] overflow-auto rounded border border-slate-800">
           <table className={TABLE}>
+            <caption className="sr-only">Selected configurations, ordered by level and scope</caption>
             <thead>
               <tr>
-                {['Level', 'Scope', 'Variant', 'Stop', 'Filter', 'Toggles'].map((label) => (
+                {[
+                  'Level',
+                  'Scope',
+                  'Configuration',
+                  'Train PF',
+                  'Train top series',
+                  'Test PF',
+                  'Test top series',
+                  'Series train / test',
+                  `Test PF ≥ ${GATE_PROFIT_FACTOR}`,
+                  'Qualifying train cells',
+                ].map((label) => (
                   <th key={label} scope="col" className={TH}>
                     {label}
                   </th>
                 ))}
-                {['Train PF', 'Test PF', 'Series train / test', 'Train minus test PF', 'Candidates'].map((label) => (
-                  <th key={label} scope="col" className={TH_NUM}>
-                    {label}
-                  </th>
-                ))}
-                <th scope="col" className={TH}>
-                  Test PF ≥ {GATE_PROFIT_FACTOR}
-                </th>
-                <th scope="col" className={TH}>
-                  Test concentration
-                </th>
               </tr>
             </thead>
             <tbody>
               {rows.map((row) => {
                 const series = row.level === 'L5' ? splitSeriesKey(row.scopeKey) : null;
+                const testStatus = selectionConcentration(row, 'test');
+                const testSeries = row.test.series ?? row.testPool?.seriesCount ?? 1;
                 return (
                   <tr key={`${row.level}|${row.scopeKey}`} className="hover:bg-slate-900/60">
-                    <th scope="row" className={ROW_HEADER}>
-                      {row.level} <span className="font-normal text-slate-500">{LEVELS[row.level]}</span>
+                    <th scope="row" className={`${TD} font-medium`}>
+                      {row.level} <span className={`${SUB} font-normal`}>{LEVELS[row.level]}</span>
                     </th>
                     <td className={TD}>
                       {series ? (
@@ -92,21 +130,34 @@ export function SelectionTable({ rows, runId }: { rows: SelectionRow[]; runId: n
                         row.scopeKey
                       )}
                     </td>
-                    <td className={TD}>{row.config.variant}</td>
-                    <td className={TD}>{row.config.stopStrategy}</td>
-                    <td className={TD}>{filterKey(row.config)}</td>
-                    <td className={TD}>{row.config.entryToggles}</td>
-                    <PfCell stats={row.train} column="train" />
-                    <PfCell stats={row.test} column="test" />
-                    <td className={TD_NUM}>
-                      {row.train.series ?? DASH} / {row.test.series ?? DASH}
-                    </td>
-                    <td className={TD_NUM}>{fmtPf(row.gap)}</td>
-                    <td className={TD_NUM}>{row.candidates.toLocaleString('en-US')}</td>
-                    <td className={TD}>{row.testPfAtLeastGate ? 'yes' : 'no'}</td>
                     <td className={TD}>
-                      <Concentration row={row} />
+                      <span className="block whitespace-nowrap">
+                        {row.config.variant} · {row.config.stopStrategy}
+                      </span>
+                      <span className="block whitespace-nowrap">
+                        {filterKey(row.config)} · {row.config.entryToggles}
+                      </span>
                     </td>
+                    <PfCell stats={row.train} column="train" />
+                    <td className={`${TD} text-slate-400`}>
+                      <TopSeries row={row} window="train" />
+                    </td>
+                    <PfCell
+                      stats={row.test}
+                      column="test"
+                      pooled={{ seriesCount: testSeries, status: testStatus ?? 'not_applicable' }}
+                    />
+                    <td className={TD}>
+                      <TopSeries row={row} window="test" />
+                    </td>
+                    <td className={TD}>
+                      {row.train.series ?? DASH} / {row.test.series ?? DASH}
+                      {row.testUnderlyings !== null && row.testUnderlyings < (row.testPool?.seriesCount ?? 0) && (
+                        <span className={SUB}>{row.testUnderlyings} {row.testUnderlyings === 1 ? 'underlying' : 'underlyings'}</span>
+                      )}
+                    </td>
+                    <td className={TD}>{row.testPfAtLeastGate ? 'yes' : 'no'}</td>
+                    <td className={TD}>{row.level === 'L0' ? DASH : row.candidates.toLocaleString('en-US')}</td>
                   </tr>
                 );
               })}

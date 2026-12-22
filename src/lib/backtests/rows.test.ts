@@ -5,6 +5,8 @@ import {
   decodeSegment,
   mergeConfigRows,
   inScope,
+  l0Note,
+  trainBreaches,
   mergeInstrumentRows,
   poolWindow,
   reproducesStored,
@@ -15,6 +17,7 @@ import {
   type SelectionCell,
   type StoredSelection,
 } from './rows';
+import { SHIPPED_CONFIG } from './config';
 
 const metrics = (total: number, grossProfit: number, grossLoss: number) => ({
   total,
@@ -103,6 +106,7 @@ describe('buildSelectionRows', () => {
       interval: '1d',
       family: 'crypto',
       clusterId: 'c',
+      underlying: symbol.replace('-PERP', ''),
       capitalEligible,
       evalWindow,
       metrics: evalWindow === 'train' ? train : test,
@@ -124,10 +128,52 @@ describe('buildSelectionRows', () => {
     expect(row.scopeSeriesCount).toBe(4);
   });
 
+  it('counts distinct underlyings in the test pool', () => {
+    const [row] = buildSelectionRows(
+      [stored('L1', '*')],
+      [
+        ...series('A', metrics(30, 200, 100), metrics(5, 50, 100)),
+        ...series('A-PERP', metrics(30, 200, 100), metrics(5, 50, 100)),
+      ],
+    );
+    expect(row.testPool?.seriesCount).toBe(2);
+    expect(row.testUnderlyings).toBe(1);
+  });
+
+  it('counts the selected rows breaching concentration on train, leaving out L0', () => {
+    const cells = ['A', 'B', 'C', 'D', 'E'].flatMap((symbol) =>
+      series(symbol, metrics(30, symbol === 'A' ? 900 : 100, 100), null),
+    );
+    // Train pool of 1300 / 500 = 2.6, with A holding 69% of gross profit.
+    const trained = { trades: 150, profitFactor: 2.6, series: 5 };
+    const rows = buildSelectionRows(
+      [
+        { ...stored('L0', '*'), train: trained },
+        { ...stored('L1', '*'), train: trained },
+        stored('L5', 'A:1d'),
+      ],
+      [...cells, ...cells.map((c) => ({ ...c, level: 'L0' }))],
+    );
+    expect(trainBreaches(rows)).toEqual({ breaching: 1, selected: 2 });
+  });
+
   it('gives L5 no pools and sorts by level then scope key', () => {
     const rows = buildSelectionRows([stored('L5', 'XYZ:GOLD:1d'), stored('L4', 'b'), stored('L4', 'a')], []);
     expect(rows.map((r) => `${r.level} ${r.scopeKey}`)).toEqual(['L4 a', 'L4 b', 'L5 XYZ:GOLD:1d']);
     expect(rows[2]).toMatchObject({ trainPool: null, testPool: null, scopeSeriesCount: 1 });
+  });
+});
+
+describe('l0Note', () => {
+  const rows = mergeInstrumentRows([cell({ evalWindow: 'train', metrics: metrics(19, 1, 1) })]);
+  const scope = { interval: 'all', tier: 'all', eligible: 'yes' } as const;
+
+  it('explains the difference only for the shipped configuration in the default scope', () => {
+    expect(l0Note(SHIPPED_CONFIG, scope, rows)).toBe('differs');
+    expect(l0Note(SHIPPED_CONFIG, scope, [])).toBeNull();
+    expect(l0Note(SHIPPED_CONFIG, { ...scope, eligible: 'all' }, rows)).toBe('not-comparable');
+    expect(l0Note(SHIPPED_CONFIG, { ...scope, interval: '1d' }, rows)).toBe('not-comparable');
+    expect(l0Note({ ...SHIPPED_CONFIG, entryToggles: 'E' }, scope, rows)).toBeNull();
   });
 });
 
