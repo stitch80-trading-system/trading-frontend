@@ -1,4 +1,4 @@
-import type { StrategyConfig, Scope } from './config';
+import { filterKey, type Scope, type StrategyConfig } from './config';
 import { MIN_TRADES, parseMetrics, pool, type PooledStats, type WindowStats } from './stats';
 
 export interface InstrumentRow {
@@ -43,6 +43,36 @@ export interface SelectionCell {
   capitalEligible: boolean;
   evalWindow: string;
   metrics: unknown;
+}
+
+export interface SeriesConfigRow {
+  config: StrategyConfig;
+  filterFidelity: string;
+  train: WindowStats | null;
+  test: WindowStats | null;
+}
+
+export interface RawConfigCell extends StrategyConfig {
+  filterFidelity: string;
+  evalWindow: string;
+  metrics: unknown;
+}
+
+export function configKey(c: StrategyConfig): string {
+  return [c.variant, c.stopStrategy, filterKey(c), c.entryToggles].join(' ');
+}
+
+/** One row per configuration, train beside test; all-null metrics keep their row. */
+export function mergeConfigRows(cells: RawConfigCell[]): SeriesConfigRow[] {
+  const rows = new Map<string, SeriesConfigRow>();
+  for (const { filterFidelity, evalWindow, metrics, ...config } of cells) {
+    const key = configKey(config);
+    const row = rows.get(key) ?? { config, filterFidelity, train: null, test: null };
+    if (evalWindow === 'train') row.train = parseMetrics(metrics);
+    if (evalWindow === 'test') row.test = parseMetrics(metrics);
+    rows.set(key, row);
+  }
+  return [...rows.values()];
 }
 
 export function seriesKey(symbol: string, interval: string): string {
@@ -169,4 +199,19 @@ export function reproducesStored(recomputed: PooledStats | null, stored: number 
 
 export function seriesHref(symbol: string, interval: string, runId: number): string {
   return `/backtests/${encodeURIComponent(symbol)}/${encodeURIComponent(interval)}?run=${runId}`;
+}
+
+export function chartHref(symbol: string, interval: string): string {
+  return `/charts?${new URLSearchParams({ symbol, interval })}`;
+}
+
+/** A dynamic route segment as typed (XYZ%3AGOLD becomes XYZ:GOLD); null when it cannot name a series. */
+export function decodeSegment(segment: string): string | null {
+  try {
+    const value = decodeURIComponent(segment);
+    // Postgres rejects a NUL byte in text, which would surface as a 500.
+    return value.includes('\0') ? null : value;
+  } catch {
+    return null;
+  }
 }

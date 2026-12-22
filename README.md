@@ -59,10 +59,15 @@ Covers `src/lib/gaps.ts` (`detectGaps`, `findFlatBars`), `src/lib/intervals.ts`
 (`intervalToSeconds`), `src/lib/sources.ts` (`isValidSource` — in particular
 that it keeps rejecting prototype-chain property names like `__proto__`) and
 `src/components/charts/utils.ts` (`resolveSelection`, `resolveIntervalForSymbol`).
+`src/lib/backtests/` covers parameter parsing, the reading rules (PF
+classification and ordering, pooling, concentration), train/test row merging,
+selection scope matching and pool rebuilding, and link building. There are no
+database or component tests.
 
 ## Chart viewer (`/charts`)
 
-Pick a **source** (Backtest / Live), **symbol** and **interval**; the page
+`/charts?symbol=BTCUSDT&interval=4h` opens a given series. Pick a **source**
+(Backtest / Live), **symbol** and **interval**; the page
 fetches the whole series (up to the API's 20,000-bar cap — every series in
 this database today is well under that) and renders it in one view rather
 than a paginated window, because a truncation cutoff would otherwise be
@@ -124,23 +129,68 @@ bars in a series, a hole is otherwise impossible to spot by eye. "Clean"
   partial engine re-run that left `ema_21` null for a stretch should not read
   as a calm, unbroken trend.
 
+## Backtests (`/backtests`)
+
+Read-only server components over the stored backtest results; all state is in
+the URL.
+
+- `/backtests` (`run`, `variant`, `stop`, `filter`, `toggles`, `interval`,
+  `tier`, `eligible`): run header, one configuration across instruments (by
+  default the shipped one over capital-eligible series) with a pooled summary,
+  and what selection picked, with concentration computed on read.
+- `/backtests/[symbol]/[interval]` (`run`, `variant`): every configuration for
+  one series, signal-type attribution for the shipped configuration, and a link
+  to the chart.
+
+Unrecognised values fall back to the defaults; a malformed or unknown `run`, or
+an unknown series, is a 404. There are no equity curves: the database holds
+aggregates only.
+
+### Query rules
+
+- `SELECT` only, with user input passed only as `$n` parameters.
+- Every query on `backtest_result` is bound by `run_id` and `symbol` (directly
+  or by a join from `universe_member`), and never groups over it. Filtering by
+  configuration alone scans the whole table.
+- The `COALESCE` expressions for `filter_threshold` and `signal_type` must match
+  `backtest_result_cell_uq` exactly, or the index is not used.
+- Universe membership comes from the run's own `universe_version_id`.
+
+### Reading rules
+
+- The test window is the result; train is dimmed. The full window contains
+  train and is used only for signal-type attribution.
+- Fewer than 20 trades is `noise`: greyed, tagged and ranked below every result
+  with 20 or more.
+- A pooled profit factor names its top series, its share of gross profit and
+  the PF without it; a share above 0.20 is a breach (`n/a` below 5 series).
+- `no trades` and `no losses` are spelled out, never left blank.
+- Looking through configurations is selection on the test window.
+
+The thresholds live in `src/lib/backtests/stats.ts` and mirror
+`run_selection.py` and `selection.py`.
+
 ## API
 
-Both endpoints read from `enriched_klines` (`source=live`) or
+`/api/candles` reads from `enriched_klines` (`source=live`) or
 `enriched_klines_backtest` (`source=backtest`, the default). `source` is
 validated against a fixed whitelist (`src/lib/sources.ts`) before it ever
 touches a query — an invalid value is a 400, not a SQL injection surface.
 
-### `GET /api/series?source=backtest`
+### `GET /api/series`
 
-One row per distinct `(symbol, interval)` in the source table, ordered by
-symbol then interval.
+Takes no parameters. One row per enabled member of the active universe
+(`active_universe`), ordered by symbol then interval; it does not read the
+klines tables, so a series with candles but no registry row is not listed.
+`tier` is the evidence tier and `venue` is `binance`, `hyperliquid` or `yahoo`
+(a proxy). Bar count and range on `/charts` come from the loaded candles.
 
 ```json
 {
   "series": [
-    { "symbol": "BTCUSDT", "interval": "4h", "barCount": 5869,
-      "firstTime": 1704067200, "lastTime": 1757030400, "hasAdx": false }
+    { "symbol": "BTCUSDT", "interval": "4h", "venue": "binance",
+      "clusterId": "crypto-complex", "displayName": "Bitcoin", "tier": "A",
+      "mayGateCapital": true, "barCount": 5869 }
   ]
 }
 ```

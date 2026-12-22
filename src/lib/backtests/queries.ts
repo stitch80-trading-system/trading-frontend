@@ -3,14 +3,18 @@ import type { Scope, StrategyConfig } from './config';
 import {
   buildSelectionRows,
   inScope,
+  mergeConfigRows,
   mergeInstrumentRows,
   type InstrumentRow,
+  type RawConfigCell,
   type RawInstrumentCell,
   type SelectionCell,
   type SelectionRow,
+  type SeriesConfigRow,
 } from './rows';
+import { parseMetrics, type WindowStats } from './stats';
 
-export type { InstrumentRow, SelectionRow };
+export type { InstrumentRow, SelectionRow, SeriesConfigRow };
 
 export interface RunSummary {
   id: number;
@@ -150,4 +154,86 @@ export async function fetchSelection(run: RunSummary): Promise<SelectionRow[]> {
     })),
     cells.rows,
   );
+}
+
+export interface SeriesInfo {
+  symbol: string;
+  interval: string;
+  venue: string;
+  clusterId: string;
+  displayName: string;
+  tier: string;
+  capitalEligible: boolean;
+  costsModelled: boolean;
+}
+
+/** null when the run's universe has no such series, or the run has no results for it. */
+export async function fetchSeriesInfo(run: RunSummary, symbol: string, interval: string): Promise<SeriesInfo | null> {
+  const { rows } = await getPool().query<SeriesInfo>(
+    `SELECT l.storage_symbol AS symbol, um."interval" AS "interval", l.venue, i.cluster_id AS "clusterId",
+       i.display_name AS "displayName", r.tier, r.capital_eligible AS "capitalEligible",
+       r.costs_modelled AS "costsModelled"
+     FROM universe_member um
+     JOIN listing l ON l.id = um.listing_id
+     JOIN instrument i ON i.id = l.instrument_id
+     JOIN LATERAL (
+       SELECT tier, capital_eligible, costs_modelled FROM backtest_result r
+       WHERE r.run_id = $1 AND r.symbol = l.storage_symbol AND r."interval" = um."interval"
+       LIMIT 1
+     ) r ON true
+     WHERE um.version_id = ${UNIVERSE_VERSION} AND l.storage_symbol = $3 AND um."interval" = $4`,
+    [run.id, run.universeVersionId, symbol, interval],
+  );
+  return rows[0] ?? null;
+}
+
+export async function fetchSeriesConfigs(
+  runId: number,
+  symbol: string,
+  interval: string,
+  variant: string,
+): Promise<SeriesConfigRow[]> {
+  const { rows } = await getPool().query<RawConfigCell>(
+    `SELECT variant, stop_strategy AS "stopStrategy", filter_mode AS "filterMode",
+       filter_threshold AS "filterThreshold", entry_toggles AS "entryToggles",
+       filter_fidelity AS "filterFidelity", eval_window AS "evalWindow", metrics
+     FROM backtest_result
+     WHERE run_id = $1 AND symbol = $2 AND "interval" = $3 AND variant = $4
+       AND eval_window IN ('train','test') AND signal_type IS NULL`,
+    [runId, symbol, interval, variant],
+  );
+  return mergeConfigRows(rows);
+}
+
+export interface AttributionRow {
+  signalType: string;
+  stats: WindowStats | null;
+}
+
+/** Signal-type rows exist only for the full window. */
+export async function fetchAttribution(
+  runId: number,
+  symbol: string,
+  interval: string,
+  config: StrategyConfig,
+): Promise<AttributionRow[]> {
+  const { rows } = await getPool().query<{ signalType: string; metrics: unknown }>(
+    `SELECT signal_type AS "signalType", metrics
+     FROM backtest_result
+     WHERE run_id = $1 AND symbol = $2 AND "interval" = $3 AND variant = $4 AND stop_strategy = $5
+       AND filter_mode = $6 AND COALESCE(filter_threshold, '-1.0'::numeric::double precision) = $7
+       AND entry_toggles = $8 AND eval_window = 'full' AND signal_type IS NOT NULL
+     ORDER BY signal_type`,
+    [
+      runId,
+      symbol,
+      interval,
+      config.variant,
+      config.stopStrategy,
+      config.filterMode,
+      config.filterThreshold ?? -1,
+      config.entryToggles,
+    ],
+  );
+  return rows.map((r) => ({ signalType: r.signalType, stats: parseMetrics(r.metrics) }));
 }

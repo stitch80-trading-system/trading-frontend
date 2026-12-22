@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildSelectionRows,
+  chartHref,
+  decodeSegment,
+  mergeConfigRows,
   inScope,
   mergeInstrumentRows,
   poolWindow,
@@ -156,5 +159,39 @@ describe('links and keys', () => {
 
   it('splits a series key at its last colon', () => {
     expect(splitSeriesKey('XYZ:GOLD:4h')).toEqual({ symbol: 'XYZ:GOLD', interval: '4h' });
+  });
+});
+
+describe('series page', () => {
+  const raw = {
+    variant: 'V1-SL',
+    stopStrategy: 'ATR_OFFSET',
+    filterMode: 'ADX',
+    filterThreshold: 25,
+    entryToggles: 'E',
+    filterFidelity: 'engine',
+  };
+
+  it('merges a configuration and keeps one with only null metrics', () => {
+    const rows = mergeConfigRows([
+      { ...raw, evalWindow: 'train', metrics: metrics(30, 200, 100) },
+      { ...raw, evalWindow: 'test', metrics: null },
+      { ...raw, entryToggles: 'M', evalWindow: 'train', metrics: null },
+    ]);
+    expect(rows).toHaveLength(2);
+    expect(rows[0].train?.trades).toBe(30);
+    expect(rows[0].test).toBeNull();
+    expect(rows[1]).toMatchObject({ train: null, test: null, filterFidelity: 'engine' });
+  });
+
+  it('decodes a colon segment and rejects ones that cannot name a series', () => {
+    expect(decodeSegment('XYZ%3AGOLD')).toBe('XYZ:GOLD');
+    expect(decodeSegment('XYZ:GOLD')).toBe('XYZ:GOLD');
+    expect(decodeSegment('%E0%A4%A')).toBeNull();
+    expect(decodeSegment('A%00')).toBeNull();
+  });
+
+  it('links a colon symbol to its chart', () => {
+    expect(chartHref('XYZ:GOLD', '4h')).toBe('/charts?symbol=XYZ%3AGOLD&interval=4h');
   });
 });
