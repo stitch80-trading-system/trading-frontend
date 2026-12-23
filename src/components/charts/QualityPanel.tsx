@@ -17,7 +17,7 @@ interface QualityPanelProps {
 
 /**
  * Data-quality banner + clickable gap list. This is the point of the whole
- * phase: with up to ~5,869 bars in a series, a hole is otherwise impossible
+ * viewer: with thousands of bars in a series, a hole is otherwise impossible
  * to spot by eye. No weekday/calendar special-casing happens in this
  * component — by the time `quality.gaps` gets here every gap already
  * carries a `kind` decided upstream (fetchCandles in queries.ts, gated on

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { toApiError } from '@/lib/dbErrors';
 import { fetchCandles } from '@/lib/queries';
 import { isValidSource, type Source } from '@/lib/sources';
 
@@ -73,6 +74,12 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: `Invalid limit: ${limitRaw}` }, { status: 400 });
   }
 
-  const result = await fetchCandles({ source, symbol, interval, from, to, limit });
-  return NextResponse.json(result);
+  try {
+    const result = await fetchCandles({ source, symbol, interval, from, to, limit });
+    return NextResponse.json(result);
+  } catch (err) {
+    console.error(err);
+    const { status, body } = toApiError(err);
+    return NextResponse.json(body, { status });
+  }
 }

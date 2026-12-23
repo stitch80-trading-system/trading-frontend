@@ -1,11 +1,29 @@
 # trading-frontend
 
-Chart viewer for the TradingSystem backtest/live signal data: a Next.js App
-Router API that reads candles, indicators and EMA Wave signals out of
-TimescaleDB, plus a `/charts` UI for spot-checking a series by eye. This is
-the Phase 5 operator's tool for inspecting a newly-backfilled instrument
-before trusting it — see "Data quality" below for what it checks and why
-"clean" is deliberately strict.
+[![CI](https://github.com/stitch80-trading-system/trading-frontend/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/stitch80-trading-system/trading-frontend/actions/workflows/ci.yml)
+
+> [!WARNING]
+> **Portfolio project. Not for real trading.**
+> This repository is part of a trading system built as a systems-engineering example.
+> It is not financial advice and must not be used to trade real money. The strategy it
+> implements was reviewed and **failed** its own pre-registered test
+> ([review](https://github.com/stitch80-trading-system/docs/blob/main/reports/2026-12-22-ema-wave-go-no-go-review.md)).
+> The system only generates signals; it contains no order-execution code. It is provided
+> as is, with no warranty, and the author accepts no liability for any use of it.
+
+A read-only chart viewer and research UI over TimescaleDB for inspecting
+candles, indicators, EMA Wave signals and stored backtest results. It is a
+Next.js App Router application: a JSON API for candles and series, a `/charts`
+page for checking a price series and its data quality by eye, and `/backtests`
+pages for reading backtest aggregates. It writes nothing to the database.
+
+Every page carries a permanent notice (`src/components/WarningBanner.tsx`) that
+this is an example project and not for real trading.
+
+## Screenshots
+
+![Charts view](docs/screenshots/charts.png)
+![Backtests view](docs/screenshots/backtests.png)
 
 ## Stack
 
@@ -15,7 +33,14 @@ before trusting it — see "Data quality" below for what it checks and why
 - `lightweight-charts` (v5) renders the `/charts` page: candlesticks, the
   EMA ribbon, EMA(8)/EMA(21), signal and gap markers, and the ADX pane
 
+## Run with the demo stack
+
+To try the UI without building the data pipeline, use the demo stack in the
+devops repository: https://github.com/stitch80-trading-system/devops/tree/develop/demo
+
 ## Running locally
+
+Requires Node 24 and a TimescaleDB with the schema from the devops repository.
 
 ```bash
 npm install
@@ -31,7 +56,8 @@ npm run dev                  # http://localhost:3000
 DATABASE_URL=postgresql://trading:<password>@localhost:5432/trading_data
 ```
 
-The password lives in `../devops/docker/.env` under `TIMESCALEDB_PASSWORD`.
+The password lives in `docker/.env` of the devops repository, under
+`TIMESCALEDB_PASSWORD`.
 `src/lib/db.ts` throws a clear error at first query if `DATABASE_URL` is unset.
 
 ## Running via Docker Compose
@@ -52,26 +78,29 @@ It reads `DATABASE_URL` from the same `TIMESCALEDB_USER` / `TIMESCALEDB_PASSWORD
 ## Tests
 
 ```bash
-npx vitest run
+npm run lint
+npm test
+npm run build
 ```
 
-Covers `src/lib/gaps.ts` (`detectGaps`, `findFlatBars`), `src/lib/intervals.ts`
-(`intervalToSeconds`), `src/lib/sources.ts` (`isValidSource` — in particular
-that it keeps rejecting prototype-chain property names like `__proto__`) and
-`src/components/charts/utils.ts` (`resolveSelection`, `resolveIntervalForSymbol`)
-and `src/lib/params.ts`.
-`src/lib/backtests/` covers parameter parsing, the reading rules (PF
-classification and ordering, pooling, concentration), train/test row merging,
-selection scope matching and pool rebuilding, and link building. There are no
-database or component tests.
+CI runs the same three commands; none of them needs a database. The tests cover
+the pure functions: gap and flat-bar detection, weekend-gap classification and
+the "clean" rule (`src/lib/gaps.ts`), interval parsing, the `source` whitelist
+(including that it rejects prototype-chain property names such as `__proto__`),
+query-parameter helpers, database error mapping, series selection, the
+provenance badge, and under
+`src/lib/backtests/` parameter parsing, the reading rules (PF classification and
+ordering, pooling, concentration), train/test row merging, selection scope
+matching, pool rebuilding and link building. The warning banner is checked by
+rendering it to static markup. There are no database tests and no browser-based
+component tests.
 
 ## Chart viewer (`/charts`)
 
 `/charts?symbol=BTCUSDT&interval=4h` opens a given series; if the registry does
 not list the pair, the page says so and shows another. Pick a **source**
 (Backtest / Live), **symbol** and **interval**; the page
-fetches the whole series (up to the API's 20,000-bar cap — every series in
-this database today is well under that) and renders it in one view rather
+fetches the whole series (up to the API's 20,000-bar cap) and renders it in one view rather
 than a paginated window, because a truncation cutoff would otherwise be
 indistinguishable from a real data gap.
 
@@ -101,8 +130,8 @@ indistinguishable from a real data gap.
   ordered by frequency, with tooltips for the two most commonly misread types.
 - **Empty state**: when the selected series has zero rows, the message is
   source-aware. For `live` this is expected (no realtime producer running
-  yet). For `backtest` it reads as a problem — Phase 5 backfills 94
-  instruments and a silently-empty backfill should never be explained away.
+  yet). For `backtest` it reads as a problem: a registered series with no
+  bars may mean a failed backfill.
 
 ### Data quality
 
@@ -111,10 +140,12 @@ bars in a series, a hole is otherwise impossible to spot by eye. "Clean"
 (green) requires **all** of the following; any one of them makes it
 "issues found" (amber), with a warning line for each that's true:
 
-- **No gaps** — every bar is exactly one interval after the previous one. No
-  weekday/calendar special-casing: this venue data is 24/7 (crypto and HIP-3
-  perps both trade weekends), so every gap reported is genuine. Click a gap
-  in the list to jump the chart to it.
+- **No gaps** — every bar is exactly one interval after the previous one.
+  Venue data is 24/7 (crypto and HIP-3 perps both trade weekends), so every
+  gap in it counts. Proxy (Yahoo daily) series have no weekend bars by
+  construction: gaps made only of Saturdays and Sundays are summarised
+  separately, and a series with nothing else wrong reads "clean apart from N
+  weekend gaps". Click a gap in the list to jump the chart to it.
 - **No flat bars** — no bar has `high === low`.
 - **Gap detection actually ran** — an interval string the backend can't parse
   (e.g. `1wk`, `1mo`) disables gap detection entirely; the banner says so
@@ -130,6 +161,9 @@ bars in a series, a hole is otherwise impossible to spot by eye. "Clean"
   across, and counted in the banner as an "indicator holes" warning. A
   partial engine re-run that left `ema_21` null for a stretch should not read
   as a calm, unbroken trend.
+
+A provenance badge shows whether the loaded bars come from the venue, a proxy,
+mixed sources or an unknown source.
 
 ## Backtests (`/backtests`)
 
@@ -175,7 +209,10 @@ aggregates only.
 - Looking through configurations is selection on the test window.
 
 The thresholds live in `src/lib/backtests/stats.ts` and mirror
-`run_selection.py` and `selection.py`.
+[`scripts/run_selection.py`](https://github.com/stitch80-trading-system/devops/blob/develop/scripts/run_selection.py)
+in the devops repository and
+[`ema_wave/selection.py`](https://github.com/stitch80-trading-system/backtest-analyzer/blob/develop/ema_wave/selection.py)
+in backtest-analyzer.
 
 ## API
 
@@ -183,6 +220,14 @@ The thresholds live in `src/lib/backtests/stats.ts` and mirror
 `enriched_klines_backtest` (`source=backtest`, the default). `source` is
 validated against a fixed whitelist (`src/lib/sources.ts`) before it ever
 touches a query — an invalid value is a 400, not a SQL injection surface.
+
+When the database cannot be reached (`DATABASE_URL` unset, connection refused
+or timed out) both routes answer 503 with `"code": "database_unavailable"`. When
+it rejects the settings (wrong password or role, unknown database) they answer
+503 with `"code": "database_misconfigured"`. Any
+other failure is a 500 with `"code": "internal_error"`. Neither body carries the
+underlying error text. The pages show a message pointing to the demo stack
+(`src/lib/dbErrors.ts`).
 
 ### `GET /api/series`
 
@@ -221,6 +266,7 @@ klines tables, so a series with candles but no registry row is not listed.
 ```json
 {
   "symbol": "BTCUSDT", "interval": "4h", "source": "backtest",
+  "dataSource": "venue",
   "stepSeconds": 14400,
   "hasAdx": false,
   "barCount": 5869,
@@ -232,10 +278,10 @@ klines tables, so a series with candles but no registry row is not listed.
     "ema34Close": [], "ema34Low": [], "ema8": [], "ema21": [], "adx": []
   },
   "signals": [ { "time": 1704067200, "signal": "BUY", "signalType": "EMA21_CONFLUENCE",
-                 "price": 42.5, "slPrice": 41.2, "slPct": 3.1, "slStrategy": "ATR",
+                 "price": 42.5, "slPrice": 41.2, "slPct": 3.1, "slStrategy": "ATR_OFFSET",
                  "tp1": null, "tp2": null, "tp3": null } ],
   "quality": {
-    "gaps": [ { "afterTime": 1704067200, "beforeTime": 1704096000, "missingBars": 1 } ],
+    "gaps": [ { "afterTime": 1704067200, "beforeTime": 1704096000, "missingBars": 1, "kind": "other" } ],
     "flatBars": [ 1704067200 ],
     "gapCheck": "ok",
     "indicatorHoles": [ { "name": "ema34High", "count": 3 } ]
@@ -259,9 +305,12 @@ Notes:
   omitted from the array).
 - `signals` includes only rows where `ew_signal is not null`; `price` is that
   bar's close. `ew_signal` is always `BUY` or `SELL` (never an exit signal).
+- `dataSource` is `venue`, `proxy`, `mixed` or `unknown`, derived from the
+  `data_source` column of the returned rows.
 - `quality.gaps` comes from `detectGaps` (`src/lib/gaps.ts`): any bar spacing
-  that isn't exactly one interval apart is a gap, with no weekend/calendar
-  special-casing (this venue data is 24/7). `quality.flatBars` lists times
+  that isn't exactly one interval apart is a gap. `kind` is `weekend` only on a
+  `proxy` series where every missing bar falls on a Saturday or Sunday (UTC),
+  and `other` otherwise. `quality.flatBars` lists times
   where `high === low`. `quality.gapCheck` is `"unsupported-interval"`
   instead of `"ok"` when `interval` couldn't be parsed into a step size
   (`stepSeconds` is `null`) — in that case `gaps` is always `[]`, meaning
@@ -273,13 +322,12 @@ Notes:
 
 ### A note on `tp1` / `tp2` / `tp3`
 
-These are always `null` for EMA Wave, on every one of the 894 signal bars in
-the current database. That is correct, not a pipeline fault: EMA Wave is
-trend-following and exits on an opposite signal or the stop, never at a fixed
-target, so the engine never writes `ew_tp1_price`/`ew_tp2_price`/`ew_tp3_price`.
-The fields are plumbed through and rendered as `—` so they light up on their
-own if the engine ever starts writing them. **Do not debug their absence.**
+These are always `null` for EMA Wave. That is correct, not a pipeline fault:
+EMA Wave is trend-following and exits on an opposite signal or the stop, never
+at a fixed target, so the engine never writes
+`ew_tp1_price`/`ew_tp2_price`/`ew_tp3_price`. The fields are passed through and
+rendered as `—`, so they would appear if the engine started writing them.
 
-The Divergence+Momentum strategy (the unprefixed `signal` / `tp1_price` columns)
-*does* populate all three on every one of its 663 signals. Charting that would
-mean a strategy toggle, which is deliberately not part of this phase.
+## License
+
+[MIT](LICENSE)

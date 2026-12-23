@@ -4,7 +4,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { IChartApi } from 'lightweight-charts';
 import type { CandlesResponse, SeriesResponse, SeriesSummary } from '@/lib/types';
 import { SOURCES, type Source } from '@/lib/sources';
+import { DatabaseUnavailable } from '@/components/DatabaseUnavailable';
 import { SiteNav } from '@/components/SiteNav';
+import { isDbErrorCode } from '@/lib/dbErrors';
 import { ControlsBar } from './ControlsBar';
 import { QualityPanel } from './QualityPanel';
 import { SignalLegend } from './SignalLegend';
@@ -57,7 +59,14 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+/** The API's error code where the UI has its own wording for it, the status otherwise. */
+async function requestError(res: Response, path: string): Promise<Error> {
+  const body = (await res.json().catch(() => null)) as { code?: string } | null;
+  return new Error(isDbErrorCode(body?.code) ? body.code : `GET ${path} failed: ${res.status}`);
+}
+
 function ErrorBanner({ message }: { message: string }) {
+  if (isDbErrorCode(message)) return <DatabaseUnavailable code={message} />;
   return (
     <p className="rounded border border-red-800 bg-red-950/40 px-3 py-2 text-sm text-red-300">Error: {message}</p>
   );
@@ -93,8 +102,8 @@ export function ChartsExplorer({
     let cancelled = false;
 
     fetch('/api/series')
-      .then((res) => {
-        if (!res.ok) throw new Error(`GET /api/series failed: ${res.status}`);
+      .then(async (res) => {
+        if (!res.ok) throw await requestError(res, '/api/series');
         return res.json() as Promise<SeriesResponse>;
       })
       .then((body) => {
@@ -129,8 +138,8 @@ export function ChartsExplorer({
     });
 
     fetch(`/api/candles?${params}`)
-      .then((res) => {
-        if (!res.ok) throw new Error(`GET /api/candles failed: ${res.status}`);
+      .then(async (res) => {
+        if (!res.ok) throw await requestError(res, '/api/candles');
         return res.json() as Promise<CandlesResponse>;
       })
       .then((data) => {
@@ -184,7 +193,7 @@ export function ChartsExplorer({
   const emptyCandles = candles !== null && candles.barCount === 0;
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#0a0e14] text-slate-100">
+    <div className="flex min-h-0 grow basis-0 flex-col overflow-hidden bg-[#0a0e14] text-slate-100">
       <header className="border-b border-slate-800 px-6 py-4">
         <div className="flex items-center justify-between gap-4">
           <h1 className="text-lg font-semibold tracking-tight">Trading Chart Viewer</h1>
