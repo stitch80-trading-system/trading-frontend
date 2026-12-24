@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { DatabaseNotConfiguredError } from './dbErrors';
 
 // numeric (OID 1700) comes back from node-postgres as a string by default, to
 // avoid silent precision loss for values too large for a float64. Our price
@@ -17,13 +18,19 @@ declare global {
 function createPool(): pg.Pool {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) {
-    throw new Error(
+    throw new DatabaseNotConfiguredError(
       'DATABASE_URL is not set. Copy .env.example to .env.local and fill in the real password.'
     );
   }
   // JIT off: it was 12.8 s of a 13.3 s query. statement_timeout because this
   // database has crashed on heavy queries, so a runaway one gets cancelled.
-  return new pg.Pool({ connectionString, options: '-c statement_timeout=5000 -c jit=off' });
+  // connectionTimeoutMillis so an unreachable host fails in seconds rather than
+  // after the OS TCP timeout.
+  return new pg.Pool({
+    connectionString,
+    connectionTimeoutMillis: 5000,
+    options: '-c statement_timeout=5000 -c jit=off',
+  });
 }
 
 /**

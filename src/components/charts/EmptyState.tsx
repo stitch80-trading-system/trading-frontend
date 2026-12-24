@@ -14,9 +14,9 @@ interface EmptyStateProps {
  * different for each source:
  *  - `live`: legitimately empty whenever no realtime producer is running —
  *    not an error state.
- *  - `backtest`: Phase 5 backfills 94 instruments and never expects a
- *    selected series to come back empty, so this reads as a problem to
- *    investigate, not something explained away.
+ *  - `backtest`: a registered series is expected to have been backfilled,
+ *    so an empty one reads as a problem to investigate, not something
+ *    explained away.
  */
 export function EmptyState({ source, tableName, symbol, interval }: EmptyStateProps) {
   const tableCode = <code className="rounded bg-slate-800 px-1 py-0.5 text-slate-300">{tableName}</code>;

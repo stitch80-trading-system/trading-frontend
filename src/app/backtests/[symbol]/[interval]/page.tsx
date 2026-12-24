@@ -19,6 +19,7 @@ import {
 } from '@/lib/backtests/config';
 import { fetchAttribution, fetchRuns, fetchSeriesConfigs, fetchSeriesInfo } from '@/lib/backtests/queries';
 import { chartHref, decodeSegment } from '@/lib/backtests/rows';
+import { rethrowForBoundary } from '@/lib/dbErrors';
 
 export const metadata: Metadata = {
   title: 'Series backtests — Trading System',
@@ -40,7 +41,7 @@ async function Results({
   const [configs, attribution] = await Promise.all([
     fetchSeriesConfigs(runId, symbol, interval, variant),
     fetchAttribution(runId, symbol, interval, config),
-  ]);
+  ]).catch(rethrowForBoundary);
 
   return (
     <>
@@ -71,10 +72,10 @@ export default async function SeriesBacktestsPage({
   if (symbol === null || interval === null || runId === 'invalid') notFound();
 
   // Both lookups finish before the Suspense boundary, so an unknown run or series is a real 404.
-  const runs = await fetchRuns();
+  const runs = await fetchRuns().catch(rethrowForBoundary);
   const run = runId === null ? runs.at(0) : runs.find((r) => r.id === runId);
   if (!run) notFound();
-  const series = await fetchSeriesInfo(run, symbol, interval);
+  const series = await fetchSeriesInfo(run, symbol, interval).catch(rethrowForBoundary);
   if (!series) notFound();
 
   const { variant } = parseConfig(query);

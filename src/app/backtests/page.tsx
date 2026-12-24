@@ -19,6 +19,7 @@ import {
   type StrategyConfig,
 } from '@/lib/backtests/config';
 import { fetchConfigAcrossSeries, fetchRuns, fetchSelection, type RunSummary } from '@/lib/backtests/queries';
+import { rethrowForBoundary } from '@/lib/dbErrors';
 
 export const metadata: Metadata = {
   title: 'Backtests — Trading System',
@@ -26,7 +27,10 @@ export const metadata: Metadata = {
 };
 
 async function Results({ run, config, scope }: { run: RunSummary; config: StrategyConfig; scope: Scope }) {
-  const [rows, selection] = await Promise.all([fetchConfigAcrossSeries(run, config, scope), fetchSelection(run)]);
+  const [rows, selection] = await Promise.all([
+    fetchConfigAcrossSeries(run, config, scope),
+    fetchSelection(run),
+  ]).catch(rethrowForBoundary);
 
   return (
     <>
@@ -54,7 +58,7 @@ export default async function BacktestsPage({ searchParams }: { searchParams: Pr
   if (runId === 'invalid') notFound();
 
   // Resolved before the Suspense boundary, so an unknown run is a real 404.
-  const runs = await fetchRuns();
+  const runs = await fetchRuns().catch(rethrowForBoundary);
   const run = runId === null ? runs.at(0) : runs.find((r) => r.id === runId);
   if (!run && runId !== null) notFound();
 

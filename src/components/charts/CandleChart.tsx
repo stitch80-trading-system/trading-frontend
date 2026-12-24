@@ -223,7 +223,7 @@ export function CandleChart({ data, chartApiRef, userControlledRangeRef }: Candl
     }
 
     // Fit the whole loaded range on load — this is the whole point of the
-    // tool (Phase 5 spots gaps by eye across the full series, not just the
+    // tool (gaps are spotted by eye across the full series, not just the
     // last page of it). The barSpacing set above does the actual work for
     // large series; fitContent() is still called so small series (which
     // fit comfortably at the default spacing) snap to an exact fit rather
